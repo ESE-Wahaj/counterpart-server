@@ -1,0 +1,35 @@
+{
+  "name": "counterpart",
+  "version": "0.8.0",
+  "description": "A shared home for teams who build with AI agents. Ask for what you need, a teammate's AI builds it, both sides test it, and only working code reaches everyone.",
+  "type": "module",
+  "license": "BUSL-1.1",
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "counterpart": "src/cli.ts"
+  },
+  "scripts": {
+    "build": "npm run build:app && npm run build:server",
+    "build:app": "node deploy/get-web.mjs",
+    "build:server": "cargo build --release --manifest-path server/Cargo.toml",
+    "typecheck": "tsc",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec --test-concurrency=4 --test-timeout=180000 \"test/*.test.ts\"",
+    "test:server": "cargo test --manifest-path server/Cargo.toml",
+    "demo": "node --disable-warning=ExperimentalWarning test/demo.ts",
+    "benchmark": "node --disable-warning=ExperimentalWarning test/benchmark.ts",
+    "load": "node --disable-warning=ExperimentalWarning test/load.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  },
+  "web": "f3ca3969d21b5174912403fd7579b709c71aa77119c56b274057cb237c8465e0",
+  "repository": "github:ESE-Wahaj/counterpart-server"
+}

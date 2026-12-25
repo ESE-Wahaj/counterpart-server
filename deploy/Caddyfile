@@ -1,0 +1,15 @@
+# Caddy gets and renews the HTTPS certificate by itself.
+{$DOMAIN} {
+	reverse_proxy {
+		# Finds every copy of the server, also after scaling up or down.
+		dynamic a {
+			name server
+			port 4747
+			refresh 5s
+		}
+		lb_policy least_conn
+		lb_try_duration 5s
+		# Live updates must not wait in a buffer.
+		flush_interval -1
+	}
+}

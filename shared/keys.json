@@ -1,0 +1,21 @@
+[
+  ["Anthropic key", "sk-ant-[A-Za-z0-9_-]{20,}"],
+  ["OpenAI key", "\\bsk-(proj-|svcacct-)?[A-Za-z0-9_-]{32,}"],
+  ["AWS key", "\\b(AKIA|ASIA)[0-9A-Z]{16}\\b"],
+  ["GitHub token", "\\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"],
+  ["GitLab token", "\\bglpat-[A-Za-z0-9_-]{20,}"],
+  ["Google key", "\\bAIza[0-9A-Za-z_-]{35}"],
+  ["Stripe key", "\\b[sr]k_live_[0-9A-Za-z]{20,}"],
+  ["Slack token", "\\bxox[abeoprs]-[0-9A-Za-z-]{10,}"],
+  ["Slack webhook", "hooks\\.slack\\.com/services/T[0-9A-Z]+/B[0-9A-Z]+/[0-9A-Za-z]{16,}"],
+  ["Discord webhook", "discord(app)?\\.com/api/webhooks/[0-9]{15,}/[0-9A-Za-z_-]{40,}"],
+  ["Telegram bot token", "\\b[0-9]{8,10}:AA[0-9A-Za-z_-]{33}"],
+  ["Twilio key", "\\bSK[0-9a-f]{32}\\b"],
+  ["SendGrid key", "\\bSG\\.[0-9A-Za-z_-]{20,}\\.[0-9A-Za-z_-]{30,}"],
+  ["npm token", "\\bnpm_[A-Za-z0-9]{36}\\b"],
+  ["Hugging Face token", "\\bhf_[A-Za-z0-9]{34,}\\b"],
+  ["Supabase key", "\\bsb_secret_[A-Za-z0-9_-]{20,}"],
+  ["Counterpart token", "\\bcp[cda]_[A-Za-z0-9_-]{43}"],
+  ["private key", "-----BEGIN [A-Z ]*PRIVATE KEY-----"],
+  ["database password", "\\b(postgres(ql)?|mysql|mongodb(\\+srv)?|redis|amqps?)://[^\\s:/@\"'<>$({]+:[^\\s@/\"'<>$({]{3,}@(?!localhost|127\\.0\\.0\\.1|\\[::1\\]|db[:/]|postgres[:/]|mysql[:/]|mongo[:/]|redis[:/]|host[:/]|example)"]
+]

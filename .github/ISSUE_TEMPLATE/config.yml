@@ -1,0 +1,4 @@
+blank_issues_enabled: false
+contact_links:
+  - { name: A question, url: "https://github.com/ESE-Wahaj/counterpart-server/discussions", about: Ask and answer here }
+  - { name: A security problem, url: "https://github.com/ESE-Wahaj/counterpart-server/security/advisories/new", about: Only maintainers can read it }

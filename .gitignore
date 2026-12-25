@@ -1,0 +1,8 @@
+node_modules/
+.counterpart/
+*.db
+*.db-*
+.env*
+!.env.example
+server/target/
+app/dist/

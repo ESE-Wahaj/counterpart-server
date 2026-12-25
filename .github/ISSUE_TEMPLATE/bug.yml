@@ -1,0 +1,23 @@
+name: Something does not work
+description: A fault in the server, the command line or the agent tools
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: And what did you expect instead? }
+    validations: { required: true }
+  - type: textarea
+    id: again
+    attributes: { label: How can we see it happen, placeholder: "1. counterpart link\n2. ..." }
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes: { label: Where, options: [Command line and sync, Server, Web app, Agent tools (MCP), GitHub, Desktop app, Documentation] }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version and system, placeholder: "0.8.0, Windows 11, Docker" }
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes: { label: What it printed, description: Remove keys, names and addresses first. This page is public., render: text }
