@@ -54,6 +54,22 @@ chmod +x Counterpart_linux_x64.AppImage
 > [!NOTE]
 > Some Linux desktops, such as GNOME, hide the small icons of running programs. Then open Counterpart again to bring its window back, and stop it with `counterpart-desktop --quit`.
 
+### Check the signature
+
+Every app file is signed with [Sigstore](https://www.sigstore.dev), a free, open source signing service, under the name of our public repository. The entry is in a public list that nobody can change later. With [GitHub's command line](https://cli.github.com), signed in:
+
+```
+gh attestation verify Counterpart_x64-setup.exe -R ESE-Wahaj/counterpart-server --predicate-type https://counter-part.org/signed-release/v1
+```
+
+Use the name of your own file. The answer says that the file belongs to our release and was not changed.
+
+| Why does my computer still warn me? | |
+|---|---|
+| Windows | It only trusts certificates that are paid for, or apps from the Microsoft Store |
+| macOS | It only trusts Apple's own developer programme, which costs money each year |
+| Free certificates for open source | They exist, but only for projects where every part is open source. Counterpart is source available |
+
 ## The first start
 
 | You choose | What happens |

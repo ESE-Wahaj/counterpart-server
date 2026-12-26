@@ -1,0 +1,22 @@
+# Signs the app files of every release with Sigstore, the open source signing service, under this repository's name.
+# It says "these are the files of this release". They are built and tried in a private repository, so it does not claim that they were built here.
+name: Sign
+on:
+  release: { types: [published] }
+permissions: { contents: read, id-token: write, attestations: write }
+jobs:
+  sign:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.event.release.tag_name }}" }
+    steps:
+      - run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D files -p 'Counterpart_*' -p SHA256SUMS.txt
+          cd files && test "$(ls Counterpart_* | wc -l)" = "$(wc -l < SHA256SUMS.txt)" && sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/attest@v4
+        with:
+          subject-path: files/Counterpart_*
+          predicate-type: https://counter-part.org/signed-release/v1
+          predicate: '{ "product": "Counterpart", "release": "${{ github.event.release.tag_name }}", "says": "This file belongs to this official release. It was built and tried in the private repository of the same owner." }'
+      - run: for f in files/Counterpart_*; do gh attestation verify "$f" -R "$GITHUB_REPOSITORY" --predicate-type https://counter-part.org/signed-release/v1; done
