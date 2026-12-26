@@ -20,6 +20,9 @@ With Docker, set the ones marked **.env** in the file `.env`. `docker-compose.ym
 | `DB_CONNECTIONS` **.env** | `20` | Database connections for each copy of the server |
 | `SERVER_KEY` **.env** | none | At least 32 random characters. Locks the access to GitHub. If it is lost, connect GitHub again |
 | `MCP_ORIGINS` **.env** | none | Websites that may call the MCP address from a browser, **separated by spaces**. Agents do not need this |
+| `RESEND_KEY`, `MAIL_FROM` **.env** | none | Send invitations by email through [Resend](https://resend.com). See [Sign in and email](sign-in.md) |
+| `MAIL_ORDERS` **.env** | none | Who gets an email when a team asks for a licence |
+| `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SECRET` **.env** | none | Confirmed email addresses, Google and GitHub. All three or none. See [Sign in and email](sign-in.md) |
 | `TRUST_PROXY` | `0` | `1` only behind a proxy that sets `X-Forwarded-For` |
 | `TLS_DIR` | none | Serve HTTPS directly, with a certificate made there |
 | `GITHUB_URL` | `https://github.com` | For GitHub Enterprise |

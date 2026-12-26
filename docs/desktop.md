@@ -120,9 +120,12 @@ The exact lines for each agent are in the app, under **MCP**.
 
 ## Let teammates connect
 
-1. Switch on **Let teammates connect**, on the start page or at the small icon. Windows and macOS ask once whether to allow it. On Windows choose private networks.
-2. In the app, open your project, then **People**, then **Invite**.
-3. Send the link. Your teammate pastes it into the start page of their own Counterpart app.
+1. In the app, open your project, then **People**, then **Invite**.
+2. The first time, press **Let teammates connect**. Windows and macOS ask once whether to allow it. On Windows choose private networks.
+3. Make the link and send it. It starts with `https://counter-part.org/join/`.
+4. Your teammate opens it and presses **Open in Counterpart**. Their app shows where it leads, and connects when they say yes.
+
+If nothing opens, they copy the link and paste it into the start page of their app, under **With a teammate, or on a server**. The website learns nothing from the link: everything after the `#` stays in the browser.
 
 ```mermaid
 flowchart LR
@@ -135,7 +138,7 @@ The link holds the fingerprint of your computer's certificate. Your teammate's a
 | Question | Answer |
 |---|---|
 | Does my computer have to be on? | Yes. The data is on it. Teammates keep working in their own folders and catch up later |
-| Does it work over the internet? | Not by itself. Put both computers into one private network, for example with Tailscale, or use a server |
+| Does it work over the internet? | Not by itself. Put the project on [counter-part.org](https://counter-part.org/start/) or your own server. Or put both computers into one private network, for example with Tailscale |
 | Can a teammate use a browser? | Yes, but it warns about the certificate, because no outside authority vouches for your computer |
 | Did my address change? | At another Wi-Fi it may. Switch sharing off and on, then send a new link |
 

@@ -1,7 +1,7 @@
 //! A team of two is free. Bigger teams need a licence key.
 //! The key is signed with Ed25519, so every server can check it by itself. Nothing is sent anywhere.
 //! A missing or ended licence never locks anybody out: it only stops new people from joining.
-use crate::{base::*, one, run};
+use crate::{base::*, mail, one, run};
 use axum::{Json, extract::{Path, State}};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::signature::{ED25519, UnparsedPublicKey};
@@ -85,6 +85,7 @@ pub async fn ask(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Js
     if n == 0 { return fail(409, "You already asked. Whoever runs this server will answer."); }
     audit(&app.db, &org, None, &who.user, "licence.asked", &format!("{seats} people")).await?;
     announce(&app.db, "server", "licences").await?;
+    if let Some(to) = mail::orders() { mail::send(&app, mail::Letter { to, subject: format!("A team asks for a licence for {seats} people"), title: "A new licence order".into(), lines: vec![format!("The team {s} asks for a licence for {seats} people.")], button: Some(("Open the control room".into(), format!("{}/control/licences", app.set.public_url))), small: "Sent to whoever runs this server.".into() }); }
     Ok(Json(json!({ "ok": true })))
 }
 

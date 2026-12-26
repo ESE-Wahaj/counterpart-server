@@ -10,7 +10,15 @@ One account can be in many teams. You see a project only if you were added to it
 | Needs an invitation | Open the link a teammate sent you, and make the account there |
 | Is brand new | The first account made on it becomes the admin of the server |
 
-A password needs at least 10 characters. Counterpart sends no email, so email addresses are not checked.
+A password needs at least 10 characters.
+
+| | On counter-part.org | On your own server or in the app |
+|---|---|---|
+| Google and GitHub | Yes | If the server [is set up for it](sign-in.md) |
+| Your email address | You confirm it once with a link we send | Not checked, unless it is set up |
+| Forgot your password | **Forgot your password?** on the sign-in page sends you a link | The admin of the server makes you a link |
+
+The same email address always leads to the same account, whichever way you sign in.
 
 ## Organisations and projects
 
@@ -22,7 +30,7 @@ Web addresses follow the same order: `https://your-server/team/project`.
 
 1. Open **People** in the project and press **Invite**.
 2. Choose what they can do and what they work on. You can also set a [rule for their AI](rules.md).
-3. Send the link yourself, privately.
+3. Send the link yourself, privately. If the server can send email, you can type the person's address and Counterpart sends it.
 
 | Setting | Meaning |
 |---|---|

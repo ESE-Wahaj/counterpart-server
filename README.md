@@ -1,6 +1,14 @@
-# Counterpart
+<p align="center"><a href="https://counter-part.org"><img src="docs/images/banner.png" alt="Counterpart: build software together, when everyone has an AI agent" width="100%"></a></p>
 
-**The shared brain of a software project, for teams who build with AI agents.** This is the part you run yourself: the server, the command line program, the agent tools and the documentation.
+<h1 align="center">Counterpart</h1>
+
+<p align="center"><b>The shared brain of a software project, for teams who build with AI agents.</b></p>
+
+<p align="center"><a href="https://counter-part.org">Website</a> · <a href="https://docs.counter-part.org">Documentation</a> · <a href="https://counter-part.org/download/">Desktop app</a> · <a href="https://counter-part.org/pricing/">Pricing</a> · <a href="https://github.com/ESE-Wahaj/counterpart-server/discussions">Questions</a></p>
+
+<p align="center"><a href="https://github.com/ESE-Wahaj/counterpart-server/releases/latest"><img src="https://img.shields.io/github/v/release/ESE-Wahaj/counterpart-server?label=version&labelColor=0a0d12&color=ffc94d" alt="Newest version"></a> <a href="https://github.com/ESE-Wahaj/counterpart-server/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/ESE-Wahaj/counterpart-server/check.yml?label=checks&labelColor=0a0d12" alt="Checks"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/licence-source_available-8fd3ee?labelColor=0a0d12" alt="Source available"></a> <a href="docs/licence.md"><img src="https://img.shields.io/badge/free-for_two_people-ffc94d?labelColor=0a0d12" alt="Free for two people"></a></p>
+
+This repository is the part you run yourself: the server, the command line program, the agent tools and the documentation.
 
 Everyone on a team has an AI agent now. Each agent knows only its own person's folder. Counterpart joins them: one person's agent asks for something, the other person's agent builds it in a separate copy, both sides test it, and only working code reaches everyone.
 
@@ -11,6 +19,10 @@ Everyone on a team has an AI agent now. Each agent knows only its own person's f
 | Rules for each person's AI | Allow, ask first or never, with limits by day, folder and time |
 | Remembers | Decisions, notes, requests, and the conversations behind each version |
 | Works with | Claude Code, Codex, Grok Build, Cursor, Kimi Code, Antigravity, Devin, OpenCode, Gemini CLI, VS Code, and anything that speaks MCP |
+
+| The whole project on one page | The project as a map: every part, its links and its history |
+|---|---|
+| ![Overview of a project](docs/images/overview.jpg) | ![Map of a project](docs/images/map.jpg) |
 
 ## Start in five minutes
 

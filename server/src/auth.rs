@@ -1,17 +1,17 @@
 //! Accounts, sessions, and connecting a computer without typing a password into a terminal.
-use crate::{teams, base::*, one, rows, run};
+use crate::{base::*, identity, one, rows, run, teams};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::{SaltString, rand_core::OsRng}};
 use axum::{Json, extract::{Path, State}, http::{HeaderMap, HeaderValue, header::{SET_COOKIE, USER_AGENT}}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
 
 const SESSION_MS: i64 = 30 * 86_400_000;
 
-pub async fn hash_password(p: String) -> Result<String, Fail> {
+async fn hash_password(p: String) -> Result<String, Fail> {
     if p.chars().count() < 10 { return fail(400, "Use at least 10 characters for the password."); }
     if p.len() > 500 { return fail(400, "That password is too long."); }
     tokio::task::spawn_blocking(move || Argon2::default().hash_password(p.as_bytes(), &SaltString::generate(&mut OsRng)).unwrap().to_string()).await.map_err(|_| Fail(500.try_into().unwrap(), "Could not save the password.".into()))
 }
-pub async fn right_password(p: String, stored: Option<String>) -> bool {
+async fn right_password(p: String, stored: Option<String>) -> bool {
     // Unknown emails cost the same time as known ones, so they cannot be told apart.
     static NOBODY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| Argon2::default().hash_password(random(16).as_bytes(), &SaltString::generate(&mut OsRng)).unwrap().to_string());
     if p.len() > 500 { return false; }
@@ -21,55 +21,80 @@ pub async fn right_password(p: String, stored: Option<String>) -> bool {
         PasswordHash::new(&s).is_ok_and(|h| Argon2::default().verify_password(p.as_bytes(), &h).is_ok()) && real
     }).await.unwrap_or(false)
 }
-async fn start_session(app: &App, user: &str, h: &HeaderMap) -> Result<Response, Fail> {
+/// Opens a session and returns the cookie for it.
+pub async fn session_cookie(app: &App, user: &str, h: &HeaderMap) -> Result<String, Fail> {
     let token = random(32);
     let agent: String = h.get(USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
     run!(&app.db, "INSERT INTO sessions (id, hash, user_id, agent, expires) VALUES ($1, $2, $3, $4, $5)", new_id(), sha(&token), user, agent, now() + SESSION_MS);
-    let mut res = Json(json!({ "ok": true })).into_response();
-    let c = format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}", cookie_name(app.set.secure), SESSION_MS / 1000, if app.set.secure { "; Secure" } else { "" });
+    Ok(format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}", cookie_name(app.set.secure), SESSION_MS / 1000, if app.set.secure { "; Secure" } else { "" }))
+}
+pub async fn start_session(app: &App, user: &str, h: &HeaderMap, say: Value) -> Result<Response, Fail> {
+    let c = session_cookie(app, user, h).await?; let mut res = Json(say).into_response();
     res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&c).unwrap());
     Ok(res)
 }
-
-pub async fn signup(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
-    app.limit(format!("signup {}", app.ip(&h)), 20.0, 2.0)?;
-    let (email, name) = (text(&j, "email", 200).to_lowercase(), text(&j, "name", 60));
-    if email.split_once('@').is_none_or(|(a, b)| a.is_empty() || !b.contains('.')) || email.contains(char::is_whitespace) { return fail(400, "Enter a full email address."); }
-    if name.is_empty() { return fail(400, "Enter your name."); }
-    let first: bool = !sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await?;
-    if !app.dials.read().unwrap().open_signup && !first {
-        let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM invites WHERE hash = $1 AND expires > $2 AND uses > 0 AND (email IS NULL OR lower(email) = $3))").bind(sha(j["invite"].as_str().unwrap_or(""))).bind(now()).bind(&email).fetch_one(&app.db).await?;
-        if !ok { return fail(403, "New accounts need an invite here. Open the invite link you were sent."); }
-    }
-    // The username is the address of the person's own space. Without one, it comes from the name.
-    let wish = text(&j, "username", 60).to_lowercase();
-    if !wish.is_empty() { teams::address(&wish)?; if teams::used(&app.db, &wish).await? { return fail(409, "This username is taken. Pick another."); } }
-    let pass = hash_password(j["password"].as_str().unwrap_or("").to_string()).await?;
+/// What a new person says about themselves.
+pub struct New { pub name: String, pub username: String, pub invite: String }
+/// New accounts can be closed. Then an invitation opens the door, and the very first person needs none.
+pub async fn may_join(app: &App, email: &str, invite: &str) -> Result<(), Fail> {
+    if app.dials.read().unwrap().open_signup || !sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await? { return Ok(()); }
+    let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM invites WHERE hash = $1 AND expires > $2 AND uses > 0 AND (email IS NULL OR lower(email) = $3))").bind(sha(invite)).bind(now()).bind(email).fetch_one(&app.db).await?;
+    if ok { Ok(()) } else { fail(403, "New accounts need an invite here. Open the invite link you were sent.") }
+}
+/// Makes the account and the person's own space.
+pub async fn make(app: &App, email: &str, n: &New, pass: String, auth_id: Option<&str>) -> Result<String, Fail> {
     let id = new_id();
     let mut tx = app.db.begin().await?;
     // The very first person runs the server. The lock makes sure two people signing up at once cannot both be first.
     run!(&mut *tx, "SELECT 1 FROM server_settings WHERE id = 1 FOR UPDATE");
-    match sqlx::query("INSERT INTO users (id, email, name, pass, super) VALUES ($1, $2, $3, $4, NOT EXISTS (SELECT 1 FROM users WHERE NOT robot))").bind(&id).bind(&email).bind(&name).bind(pass).execute(&mut *tx).await {
+    match sqlx::query("INSERT INTO users (id, email, name, pass, auth_id, super) VALUES ($1, $2, $3, $4, $5, NOT EXISTS (SELECT 1 FROM users WHERE NOT robot))").bind(&id).bind(email).bind(&n.name).bind(pass).bind(auth_id).execute(&mut *tx).await {
         Err(e) if taken(&e) => return fail(409, "There is already an account with this email. Sign in instead."),
         r => r?,
     };
     // Everyone starts with a place of their own. What they are invited to comes beside it.
-    let (space, got) = teams::new_org(&mut tx, &id, &name, &if wish.is_empty() { slug(&name) } else { wish.clone() }).await?;
-    if !wish.is_empty() && got != wish { return fail(409, "This username is taken. Pick another."); }
+    let (space, got) = teams::new_org(&mut tx, &id, &n.name, &if n.username.is_empty() { slug(&n.name) } else { n.username.clone() }).await?;
+    if !n.username.is_empty() && got != n.username { return fail(409, "This username is taken. Pick another."); }
     run!(&mut *tx, "UPDATE orgs SET person = $2 WHERE id = $1", &space, &id);
     tx.commit().await?;
-    start_session(&app, &id, &h).await
+    Ok(id)
+}
+pub async fn signup(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
+    app.limit(format!("signup {}", app.ip(&h)), 20.0, 2.0)?;
+    let (email, n) = (text(&j, "email", 200).to_lowercase(), New { name: text(&j, "name", 60), username: text(&j, "username", 60).to_lowercase(), invite: text(&j, "invite", 100) });
+    if email.split_once('@').is_none_or(|(a, b)| a.is_empty() || !b.contains('.')) || email.contains(char::is_whitespace) { return fail(400, "Enter a full email address."); }
+    if n.name.is_empty() { return fail(400, "Enter your name."); }
+    may_join(&app, &email, &n.invite).await?;
+    // The username is the address of the person's own space. Without one, it comes from the name.
+    if !n.username.is_empty() { teams::address(&n.username)?; if teams::used(&app.db, &n.username).await? { return fail(409, "This username is taken. Pick another."); } }
+    let password = j["password"].as_str().unwrap_or("");
+    if app.set.supabase.is_some() { return identity::signup(&app, &h, &email, n, password, &text(&j, "next", 500)).await; }
+    let pass = hash_password(password.to_string()).await?;
+    let id = make(&app, &email, &n, pass, None).await?;
+    start_session(&app, &id, &h, json!({ "ok": true })).await
 }
 pub async fn login(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
-    let email = text(&j, "email", 200).to_lowercase();
+    let (email, password) = (text(&j, "email", 200).to_lowercase(), j["password"].as_str().unwrap_or(""));
     app.limit(format!("login {email}"), 8.0, 4.0)?;
     app.limit(format!("login-ip {}", app.ip(&h)), 60.0, 60.0)?;
-    let row: Option<(String, String, bool)> = sqlx::query_as("SELECT id, pass, paused IS NOT NULL FROM users WHERE lower(email) = $1").bind(&email).fetch_optional(&app.db).await?;
+    if app.set.supabase.is_some() && let Some(id) = identity::login(&app, &h, &email, password).await? { return start_session(&app, &id, &h, json!({ "ok": true })).await; }
+    // Accounts that Supabase does not know: all of them on a server without it, and on one with it those from before.
+    let row: Option<(String, String, bool)> = sqlx::query_as("SELECT id, pass, paused IS NOT NULL FROM users WHERE lower(email) = $1 AND auth_id IS NULL").bind(&email).fetch_optional(&app.db).await?;
     let paused = row.as_ref().is_some_and(|r| r.2);
     let (id, pass) = row.map(|r| (r.0, r.1)).unzip();
-    if !right_password(j["password"].as_str().unwrap_or("").to_string(), pass).await { return fail(403, "That email and password do not match."); }
+    if !right_password(password.to_string(), pass).await { return fail(403, "That email and password do not match."); }
     if paused { return fail(403, "This account is paused. Ask whoever runs this server."); }
-    start_session(&app, &id.unwrap(), &h).await
+    start_session(&app, &id.unwrap(), &h, json!({ "ok": true })).await
+}
+/// Asked again before big steps.
+pub async fn knows_password(app: &App, user: &str, password: &str) -> Result<bool, Fail> {
+    app.limit(format!("password {user}"), 8.0, 4.0)?;
+    let (pass, auth_id, email): (String, Option<String>, String) = sqlx::query_as("SELECT pass, auth_id, email FROM users WHERE id = $1").bind(user).fetch_one(&app.db).await?;
+    match auth_id { Some(a) if app.set.supabase.is_some() => identity::knows(app, &a, &email, password).await, _ => Ok(right_password(password.into(), Some(pass)).await) }
+}
+async fn set_password(app: &App, user: &str, new: &str) -> Result<(), Fail> {
+    let auth_id: Option<String> = sqlx::query_scalar("SELECT auth_id FROM users WHERE id = $1").bind(user).fetch_one(&app.db).await?;
+    if let (Some(a), true) = (auth_id, app.set.supabase.is_some()) { return identity::new_password(app, &a, new).await; }
+    let pass = hash_password(new.into()).await?; run!(&app.db, "UPDATE users SET pass = $2 WHERE id = $1", user, pass); Ok(())
 }
 pub async fn logout(State(app): St, who: Caller) -> Out { run!(&app.db, "DELETE FROM sessions WHERE id = $1", who.session); Ok(Json(json!({ "ok": true }))) }
 
@@ -86,11 +111,8 @@ pub async fn me(State(app): St, who: Caller) -> Out {
 pub async fn update_me(State(app): St, who: Caller, Json(j): Json<Value>) -> Out {
     who.person()?;
     if let Some(new) = j["newPassword"].as_str() {
-        app.limit(format!("password {}", who.user), 8.0, 4.0)?;
-        let old: String = sqlx::query_scalar("SELECT pass FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?;
-        if !right_password(j["password"].as_str().unwrap_or("").into(), Some(old)).await { return fail(403, "Your current password is not right."); }
-        let pass = hash_password(new.into()).await?;
-        run!(&app.db, "UPDATE users SET pass = $2 WHERE id = $1", &who.user, pass);
+        if !knows_password(&app, &who.user, j["password"].as_str().unwrap_or("")).await? { return fail(403, "Your current password is not right."); }
+        set_password(&app, &who.user, new).await?;
         run!(&app.db, "DELETE FROM sessions WHERE user_id = $1 AND id <> $2", &who.user, &who.session);
     }
     let name = text(&j, "name", 60);
@@ -111,14 +133,15 @@ pub async fn end_access(State(app): St, who: Caller, Path((kind, id)): Path<(Str
 }
 pub async fn reset(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
     app.limit(format!("reset {}", app.ip(&h)), 20.0, 10.0)?;
-    let pass = hash_password(j["password"].as_str().unwrap_or("").into()).await?;
+    let new = j["password"].as_str().unwrap_or("");
+    if !(10..=500).contains(&new.chars().count()) { return fail(400, "Use at least 10 characters for the password."); }
     let user: Option<String> = sqlx::query_scalar("DELETE FROM reset_links WHERE hash = $1 AND expires > $2 RETURNING user_id").bind(sha(j["code"].as_str().unwrap_or(""))).bind(now()).fetch_optional(&app.db).await?;
     let Some(user) = user else { return fail(403, "This link was already used or has expired. Ask for a new one.") };
-    run!(&app.db, "UPDATE users SET pass = $2 WHERE id = $1", &user, pass);
+    set_password(&app, &user, new).await?;
     // Whoever had the old password loses every sign-in and token.
     run!(&app.db, "DELETE FROM sessions WHERE user_id = $1", &user);
     run!(&app.db, "DELETE FROM tokens WHERE user_id = $1", &user);
-    start_session(&app, &user, &h).await
+    start_session(&app, &user, &h, json!({ "ok": true })).await
 }
 
 // ---- connecting a computer: the terminal shows a code, the person confirms it in their browser ----
