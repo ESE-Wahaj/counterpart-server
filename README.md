@@ -34,7 +34,7 @@ counterpart setup https://your-server/team/project
 
 It signs them in, connects every AI agent on the computer, and keeps the folder in step. **[The complete guide, with a picture of every step](docs/walkthrough.md)**
 
-Only want to try it? [The desktop app](docs/desktop.md) for Windows, macOS and Linux has the server and the database inside.
+Only want to try it? [The desktop app](docs/desktop.md) for Windows, macOS and Linux has the server and the database inside. One line installs it and checks the file first: `irm https://counter-part.org/install.ps1 | iex` in PowerShell, or `curl -fsSL https://counter-part.org/install.sh | sh` on macOS and Linux.
 
 ## How it fits together
 
