@@ -22,7 +22,7 @@ const modern = (method: string, params: any = {}, headers = {}) => post({ jsonrp
 test("the official client connects and works with the real project", async () => {
   const c = new Client({ name: "test", version: "1" }); await c.connect(new StreamableHTTPClientTransport(new URL(`${w.url}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
   assert.match(c.getInstructions()!, /get_context/);
-  const { tools } = await c.listTools(); assert.equal(tools.length, 20); assert.ok(!tools.some((t) => /approve|secret/.test(t.name)), "no tool can approve or read secrets");
+  const { tools } = await c.listTools(); assert.equal(tools.length, 22); assert.ok(!tools.some((t) => /approve|secret/.test(t.name)), "no tool can approve or read secrets");
   const use = async (name: string, args: any = {}) => { const r: any = await c.callTool({ name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.structuredContent ?? r.content[0].text; };
   assert.equal((await use("project_brief")).decisions[0].title, "Orders");
   const ctx = await use("get_context", { task: "let people cancel orders" }); assert.equal(ctx.knowledge[0].body, "Orders are never deleted. [[src/shop.js]]"); assert.deepEqual(ctx.files, ["src/shop.js"]); assert.deepEqual(ctx.connected_files, ["src/db.js"]);
@@ -96,5 +96,28 @@ test("an admin shapes what agents may use, and each connection can be narrower",
   // The program in a linked folder follows the same switches.
   const c = new Client({ name: "t", version: "1" }); await c.connect(new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", "src/cli.ts", "mcp", ali.root], env: { ...process.env } as Record<string, string> }));
   const names = (await c.listTools()).tools.map((t) => t.name); assert.ok(names.includes("start_work") && !names.includes("production_status")); assert.match(c.getInstructions()!, /Prices are in cents/); await c.close();
-  await ali.browser.raw("PUT", "mcp", { off: [], say: "" }); await ali.browser.raw("PUT", `tokens/${mine.id}`, { tools: null }); assert.equal((await list()).length, 20);
+  await ali.browser.raw("PUT", "mcp", { off: [], say: "" }); await ali.browser.raw("PUT", `tokens/${mine.id}`, { tools: null }); assert.equal((await list()).length, 22);
+});
+test("an agent by address says what it does, and its words name the versions and link its conversation", async () => {
+  const { token: key } = await sara.browser.post("tokens", { name: "Antigravity", scopes: ["code:read", "requests", "notes"] });
+  const use = async (name: string, args: object) => { const r = (await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { authorization: `Bearer ${key}` })).json() as any).result; return r.isError ? r.content[0].text : r.structuredContent; };
+  assert.match(await use("finish_work", { message: "x" }), /Call start_work first/);
+  await sara.ws.pull(); await ali.api.post("intent", { what: "Rename the shop", files: ["src/shop.js"] });
+  const s = await use("start_work", { what: "Adding slots", files: ["src/slots.js", "src/shop.js"] }); assert.equal(s.teammates_close_to_this[0].who, "Ali"); await ali.api.post("intent", { what: "" });
+  assert.equal((await ali.browser.get("brief")).members.find((m: any) => m.name === "Sara").doing, "Adding slots");
+  write(sara.root, { "src/slots.js": "export const slots = [];\n" }); await sara.ws.publish("Update src/slots.js", pass, { auto: true });
+  write(ali.root, { "src/other.js": "1\n" }); await ali.ws.publish("Update src/other.js", pass, { auto: true });
+  const list = async () => (await ali.browser.get("versions?after=0")).map((v: any) => v.message); assert.ok((await list()).includes("Adding slots"));
+  const done = await use("finish_work", { message: "Delivery slots, because shops asked" }); assert.equal(done.versions.length, 1); assert.equal(done.versions[0].what, "Delivery slots, because shops asked");
+  const names = await list(); assert.ok(names.includes("Delivery slots, because shops asked") && names.includes("Update src/other.js") && !names.includes("Adding slots"), "only its own versions get new words");
+  assert.equal((await ali.browser.get("brief")).members.find((m: any) => m.name === "Sara").doing, null);
+  // Written down after the work, it still leads to the version.
+  await use("save_chat", { title: "Slots", text: "Two hours each.", files: ["src/slots.js"] }); assert.deepEqual((await use("search_chats", { version: done.versions[0].version })).conversations.map((c: any) => c.title), ["Slots"]);
+});
+test("a request says who has to do something, and an agent can wait for that instead of asking again", async () => {
+  const { token: key } = await sara.browser.post("tokens", { name: "Waits", scopes: ["requests"] });
+  const use = async (name: string, args: object) => (await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { authorization: `Bearer ${key}` })).json() as any).result.structuredContent;
+  const r = await use("ask_teammate", { title: "Opening hours", need: "For each day", to: "Ali" }), now = await use("request_status", { id: r.id }); assert.match(now.waiting_for, /^Ali to approve it\. Only a person/); assert.match(now.history[0].at, /^20\d\d-.*Z$/);
+  const from = Date.now(); setTimeout(() => ali.browser.post(`requests/${r.id}/decline`, { reason: "Not now" }).catch(() => ali.browser.post(`requests/${r.id}/cancel`, {})), 1200);
+  const later = await use("request_status", { id: r.id, wait_seconds: 30 }); assert.notEqual(later.state, "pending"); assert.ok(Date.now() - from < 15_000, "it answers when something happened, not at the end");
 });

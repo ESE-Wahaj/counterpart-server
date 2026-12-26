@@ -9,8 +9,9 @@ const LINE: usize = 20_000;
 const LINES: i32 = 20_000;
 
 /// Which versions a chat led to: the first version its person shared after the agent changed a file, that contains this file.
+/// A chat that an agent saved itself is written down after the work, so there the version just before counts first.
 /// Worked out from what was really shared, not from what the agent said it did.
-const LED: &str = "SELECT DISTINCT v.number FROM chat_lines l CROSS JOIN LATERAL (SELECT v.number FROM versions v JOIN changes g ON g.project_id = v.project_id AND g.version = v.number AND g.path = l.file WHERE v.project_id = l.project_id AND v.author = c.user_id AND v.at >= l.at ORDER BY v.at LIMIT 1) v WHERE l.project_id = c.project_id AND l.chat = c.number AND l.file IS NOT NULL";
+const LED: &str = "SELECT DISTINCT v.number FROM chat_lines l CROSS JOIN LATERAL (SELECT v.number FROM versions v JOIN changes g ON g.project_id = v.project_id AND g.version = v.number AND g.path = l.file WHERE v.project_id = l.project_id AND v.author = c.user_id AND (v.at >= l.at OR (starts_with(c.source, 'mcp ') AND v.at > l.at - 86400000)) ORDER BY starts_with(c.source, 'mcp ') AND v.at > l.at, abs(v.at - l.at) LIMIT 1) v WHERE l.project_id = c.project_id AND l.chat = c.number AND l.file IS NOT NULL";
 const MINE: &str = "c.project_id = $1 AND (c.shared OR c.user_id = $2)";
 
 async fn on(app: &App, p: &str) -> Result<(), Fail> {

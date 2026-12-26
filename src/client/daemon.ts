@@ -99,7 +99,7 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
       let result;
       try {
         const config = trustedConfig(root, local);
-        result = await ws.publish(`Update ${dirty.slice(0, 3).join(", ")}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ""}`, () => checkBeforeSharing(root, api, config));
+        result = await ws.publish(`Update ${dirty.slice(0, 3).join(", ")}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ""}`, () => checkBeforeSharing(root, api, config), { auto: true });
       } catch (e) { if (!(e instanceof Untrusted)) throw e; report(`Needs you: ${e.message}`); return dirty; }
       if (result.status === "published") report(`Shared version ${result.snapshot.id}${result.snapshot.checks === "none" ? " (no checks are set up)" : ", checks passed"}`);
       else if (result.status === "nothing") report("In sync");
@@ -120,7 +120,7 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
     const all = (await api.get<BuildRequest[]>("requests")).reverse(), once = (key: number, value: string, text: string) => { if (skipped.get(key) !== value) { skipped.set(key, value); log(text); } };
     for (const r of all) {
       if (r.state === "question" && r.requester === local.user) once(-r.id, String(r.updatedAt), `Needs you: there is a question about #${r.id} (${r.title}). Answer it in the web app or through your AI.`);
-      if (r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))) once(-r.id, String(r.updatedAt), `Needs you: #${r.id} (${r.title}) waits for approval. Run: counterpart open`);
+      if (r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))) once(-r.id, String(r.updatedAt), `Needs you: #${r.id} (${r.title}) ${/\nAnswer: /.test(r.need) ? `got an answer to its AI's question, and waits for approval again: ${r.need.split("\nAnswer: ").at(-1)!.slice(0, 160)}` : "waits for approval"}. Run: counterpart open`);
     }
     const ready = all.filter((r) => !working.has(r.id) && skipped.get(r.id) !== `${r.updatedAt}:${local.trusted}` && ((r.state === "approved" && r.assignee === local.user) || (r.state === "delivered" && r.requester === local.user)));
     /** Work that runs beside this loop, so the folder stays in sync meanwhile. */

@@ -1,6 +1,6 @@
 {
   "name": "counterpart",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "A shared home for teams who build with AI agents. Ask for what you need, a teammate's AI builds it, both sides test it, and only working code reaches everyone.",
   "type": "module",
   "license": "BUSL-1.1",
@@ -30,6 +30,6 @@
     "@types/node": "^22.20.8",
     "typescript": "^7.1.2"
   },
-  "web": "f3ca3969d21b5174912403fd7579b709c71aa77119c56b274057cb237c8465e0",
+  "web": "f8ee013ce9242909a55768497df4545f70e2402b8c836d8d766b84df639d0000",
   "repository": "github:ESE-Wahaj/counterpart-server"
 }

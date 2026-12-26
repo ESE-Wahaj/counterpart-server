@@ -87,11 +87,29 @@ pub async fn list(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
 pub async fn show(State(app): St, who: Caller, Path((p, n)): Path<(String, i32)>) -> Out {
     enter(&app, &who, &p, Role::Read, "requests").await?;
     let Some(mut r) = one!(&app.db, &format!("{LIST} AND r.number = $2) x"), &p, n) else { return fail(404, format!("No request #{n}.")) };
-    r["events"] = json!(rows!(&app.db, "SELECT jsonb_build_object('at', at, 'actor', actor, 'kind', kind, 'text', text) FROM request_events WHERE project_id = $1 AND request = $2 ORDER BY id", &p, n));
+    r["events"] = json!(rows!(&app.db, "SELECT jsonb_build_object('at', at, 'when', to_char(to_timestamp(at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), 'actor', actor, 'kind', kind, 'text', text) FROM request_events WHERE project_id = $1 AND request = $2 ORDER BY id", &p, n));
     r["files"] = json!(sqlx::query_scalar::<_, String>("SELECT c.path FROM requests r JOIN changes c ON c.project_id = r.project_id AND c.version = r.version WHERE r.project_id = $1 AND r.number = $2 ORDER BY c.path LIMIT 200").bind(&p).bind(n).fetch_all(&app.db).await?);
     // What was built, file by file, so a person can read it before it runs anywhere.
     r["draft"] = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT d.base, d.summary, d.risks, d.learned, d.at, d.reviewed IS NOT NULL reviewed, (SELECT coalesce(jsonb_agg(jsonb_build_object('path', c.key, 'after', c.value, 'before', (SELECT encode(h.hash, 'hex') FROM changes h WHERE h.project_id = $1 AND h.path = c.key AND h.version <= d.base ORDER BY h.version DESC LIMIT 1)) ORDER BY c.key), '[]') FROM jsonb_each(d.changes) c) files FROM drafts d WHERE d.project_id = $1 AND d.request = $2) x", &p, n).unwrap_or(Value::Null);
+    let names: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM users WHERE id = $1 OR id = $2").bind(r["requester"].as_str()).bind(r["assignee"].as_str()).fetch_all(&app.db).await?;
+    let name = |k: &str| names.iter().find(|(i, _)| Some(i.as_str()) == r[k].as_str()).map(|(_, n)| n.clone());
+    r["waitingFor"] = json!(waiting_for(r["state"].as_str().unwrap_or(""), &name("requester").unwrap_or_else(|| "the person who asked".into()), &name("assignee").unwrap_or_else(|| "a teammate".into()), r["need"].as_str().is_some_and(|n| n.contains("\nAnswer: "))));
     Ok(Json(r))
+}
+/// Who has to do what next, in words. Nothing when it is over.
+fn waiting_for(state: &str, from: &str, to: &str, answered: bool) -> Option<String> {
+    Some(match state {
+        "pending" if answered => format!("{to} to approve it again, because {from}'s answer can change what gets built. Only a person can, in the app."),
+        "pending" => format!("{to} to approve it. Only a person can, in the app."),
+        "waiting" => "The parts before it to be finished.".into(),
+        "question" => format!("{from} to answer the question at the end of the need. Their agent can, with answer_question."),
+        "approved" => format!("{to}'s computer to start building. It has to be on, with counterpart start running."),
+        "building" => format!("{to}'s AI, which is building it now."),
+        "review" => format!("{to} to read the change and let it run."),
+        "delivered" => format!("{from}'s computer to check it. Then it is shared with everyone by itself."),
+        "proposed" => "Somebody to merge the pull request.".into(),
+        _ => return None,
+    })
 }
 pub async fn ask(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     let room = enter(&app, &who, &p, Role::Read, "requests").await?;

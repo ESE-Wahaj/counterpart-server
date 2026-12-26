@@ -167,6 +167,8 @@ pub async fn publish(State(app): St, who: Caller, Path(p): Path<String>, Json(j)
 
     let number = head.unwrap_or(0) + 1;
     let message = match text(&j, "message", 300) { m if m.is_empty() => "Update".into(), m => m };
+    // Shared by itself, while an agent connected by address said what it is doing: its words say more than a list of files.
+    let message = if j["auto"] == true { sqlx::query_scalar("SELECT what FROM intents WHERE project_id = $1 AND user_id = $2 AND starts_with(device_id, 'mcp ') AND at > now_ms() - 3600000 ORDER BY at DESC LIMIT 1").bind(&p).bind(&who.user).fetch_optional(&mut *tx).await?.unwrap_or(message) } else { message };
     write_version(&mut tx, &p, number, &New { author: &author, message: &message, checks: if j["checks"] == "passed" { "passed" } else { "none" }, request: request.as_ref().map(|r| r.number) }, &paths, &hash, facts).await?;
     if let Some(r) = &request { requests::landed(&mut tx, &p, r, &who.user, number, j["evidence"].as_str().unwrap_or("")).await?; announce(&mut *tx, &p, "requests").await?; }
     if let Some(t) = &who.token { run!(&mut *tx, "DELETE FROM turns WHERE project_id = $1 AND device_id = $2", &p, &t.id); }
@@ -270,19 +272,38 @@ pub async fn turn(State(app): St, who: Caller, Path(p): Path<String>, Json(j): J
     let ahead: i64 = sqlx::query_scalar("SELECT count(*) FROM turns t, turns me WHERE t.project_id = $1 AND me.project_id = $1 AND me.device_id = $2 AND t.until > now_ms() AND (t.since, t.device_id) < (me.since, me.device_id)").bind(&p).bind(d).fetch_one(&app.db).await?;
     Ok(Json(json!({ "ahead": ahead })))
 }
+/// Promises whose request changed one of these files, or a file connected to them.
+async fn promised(db: &sqlx::PgPool, p: &str, files: &[String], near: &[String]) -> Result<Vec<Value>, Fail> {
+    Ok(rows!(db, "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, u.name relied_on_by, (SELECT coalesce(jsonb_agg(concat(c->>'method', ' ', c->>'path', ' -> ', c->'expect'->>'status')), '[]') FROM jsonb_array_elements(r.contract) c) calls FROM promises m JOIN requests r ON r.project_id = m.project_id AND r.number = m.request JOIN users u ON u.id = r.requester WHERE m.project_id = $1 AND m.state = 'active' AND EXISTS (SELECT 1 FROM changes g WHERE g.project_id = $1 AND g.version = r.version AND (g.path = ANY($2) OR g.path = ANY($3))) ORDER BY r.number LIMIT 20) x", p, files, near))
+}
+/// The work is finished: versions that were shared meanwhile under the plan's words get the words that say what changed.
+pub async fn finished(app: &App, who: &Caller, p: &str, message: &str) -> Result<Vec<Value>, Fail> {
+    enter(app, who, p, Role::Write, "requests").await?;
+    let d = format!("mcp {}", who.token.as_ref().map_or("", |t| &t.id));
+    let mut tx = app.db.begin().await?;
+    let Some((what, at)) = sqlx::query_as::<_, (String, i64)>("DELETE FROM intents WHERE project_id = $1 AND device_id = $2 RETURNING what, at").bind(p).bind(&d).fetch_optional(&mut *tx).await? else { return fail(409, "Nothing was started from here. Call start_work first.") };
+    run!(&mut *tx, "UPDATE versions SET message = $5 WHERE project_id = $1 AND author = $2 AND at >= $3 AND message = $4", p, &who.user, at, &what, message);
+    let out = rows!(&mut *tx, "SELECT jsonb_build_object('version', number, 'what', message, 'checks', checks) FROM versions WHERE project_id = $1 AND author = $2 AND at >= $3 ORDER BY number", p, &who.user, at);
+    announce(&mut *tx, p, "people").await?; announce(&mut *tx, p, "code").await?;
+    tx.commit().await?;
+    Ok(out)
+}
 /// An agent says what it is about to change, and hears who is already there.
 pub async fn intent(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     enter(&app, &who, &p, Role::Read, "requests").await?;
-    let d = who.device()?;
+    // An agent connected by address has no computer of its own here, so its connection stands for it.
+    let by_address = who.token.as_ref().filter(|t| t.kind != "device").map(|t| format!("mcp {}", t.id));
+    let d = match &by_address { Some(d) => d.as_str(), None => who.device()? };
     let (what, files) = (text(&j, "what", 300), j["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).filter(|f| shareable(f)).take(100).map(str::to_string).collect::<Vec<_>>());
     if what.is_empty() { run!(&app.db, "DELETE FROM intents WHERE project_id = $1 AND device_id = $2", &p, d); announce(&app.db, &p, "people").await?; return Ok(Json(json!({ "overlaps": [] }))); }
     run!(&app.db, "INSERT INTO intents (project_id, user_id, device_id, what, files) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (project_id, device_id) DO UPDATE SET what = excluded.what, files = excluded.files, at = now_ms()", &p, &who.user, d, what, &files);
     let links = crate::graph::file_links(&app.db, &p).await?;
     let near: Vec<String> = links.iter().filter(|(a, b)| files.contains(a) != files.contains(b)).map(|(a, b)| if files.contains(a) { b.clone() } else { a.clone() }).collect();
     let overlaps = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.name who, i.what, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($3)) same, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($4) AND f <> ALL($3)) nearby
-        FROM (SELECT * FROM presence WHERE project_id = $1 AND seen > now_ms() - 75000 AND device_id <> $2) pr FULL JOIN (SELECT * FROM intents WHERE project_id = $1 AND at > now_ms() - 3600000 AND device_id <> $2) i ON i.device_id = pr.device_id JOIN users u ON u.id = coalesce(i.user_id, pr.user_id)) x WHERE cardinality(same) + cardinality(nearby) > 0", &p, d, &files, &near);
+        FROM (SELECT * FROM presence WHERE project_id = $1 AND seen > now_ms() - 75000 AND device_id <> $2) pr FULL JOIN (SELECT * FROM intents WHERE project_id = $1 AND at > now_ms() - 3600000 AND device_id <> $2) i ON i.device_id = pr.device_id JOIN users u ON u.id = coalesce(i.user_id, pr.user_id) WHERE NOT ($5 AND u.id = $6)) x WHERE cardinality(same) + cardinality(nearby) > 0", &p, d, &files, &near, by_address.is_some(), &who.user);
+    let keep = promised(&app.db, &p, &files, &near).await?;
     announce(&app.db, &p, "people").await?;
-    Ok(Json(json!({ "overlaps": overlaps })))
+    Ok(Json(json!({ "overlaps": overlaps, "keep": keep })))
 }
 
 #[cfg(test)]
