@@ -24,7 +24,7 @@ pub async fn set_agent(State(app): St, who: Caller, Path(p): Path<String>, Json(
     let room = enter(&app, &who, &p, Role::Admin, "").await?;
     let uses = text(&j, "uses", 20);
     // Only a name from this list. A command typed here would run on the server.
-    if !["", "claude", "codex", "gemini", "opencode"].contains(&uses.as_str()) { return fail(400, "Pick an agent from the list."); }
+    if !["", "claude", "codex", "gemini", "opencode", "grok", "kimi", "devin"].contains(&uses.as_str()) { return fail(400, "Pick an agent from the list."); }
     let (budget, minutes) = (j["budget"].as_i64().unwrap_or(3).clamp(1, 100) as i32, j["minutes"].as_i64().unwrap_or(20).clamp(1, 120) as i32);
     let parallel = j["parallel"].as_i64().unwrap_or(2).clamp(1, 6) as i32;
     let mut tx = app.db.begin().await?;

@@ -1,6 +1,6 @@
 import cases from "../../shared/keys.json" with { type: "json" };
 
-const PRIVATE_PART = /^(\.git|git~.*|\.hg|\.svn|\.counterpart|\.claude|\.codex|\.gemini|node_modules|\.ds_store|thumbs\.db|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/;
+const PRIVATE_PART = /^(\.git|git~.*|\.hg|\.svn|\.counterpart|\.claude|\.codex|\.gemini|\.grok|\.kimi|\.kimi-code|\.devin|node_modules|\.ds_store|thumbs\.db|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$/;
 const PRIVATE_FILE = /^(\.env(\..+)?|\.envrc|\.mcp\.json|mcp(_config)?\.json|opencode\.jsonc?|\.npmrc|\.netrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)(\..*)?|.*\.(pem|key|p12|pfx|jks|keystore))$/;
 
 /**
@@ -19,7 +19,7 @@ export function isShareable(path: string): boolean {
 /** Files that change how tools behave. An AI build must never touch them for a teammate. */
 export function isBuildProtected(path: string): boolean {
   const p = path.toLowerCase();
-  return p === "counterpart.json" || p === ".gitmodules" || p === ".gitattributes" || /^(\.github|\.husky|\.vscode|\.cursor|\.idea|\.devcontainer)\//.test(p) || /(^|\/)(claude|agents|gemini)\.md$/.test(p);
+  return p === "counterpart.json" || p === ".gitmodules" || p === ".gitattributes" || /^(\.github|\.husky|\.vscode|\.cursor|\.idea|\.devcontainer|\.agents|\.windsurf)\//.test(p) || /(^|\/)(claude|agents|gemini)\.md$/.test(p);
 }
 
 /** Files that decide which packages are installed. When they change, setup has to run again. */

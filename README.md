@@ -10,7 +10,7 @@ Everyone on a team has an AI agent now. Each agent knows only its own person's f
 | Asks a teammate's side, with example calls | The calls become a promise: a later change that breaks them is not shared |
 | Rules for each person's AI | Allow, ask first or never, with limits by day, folder and time |
 | Remembers | Decisions, notes, requests, and the conversations behind each version |
-| Works with | Claude Code, Codex, Gemini CLI, Antigravity, Cursor, VS Code, OpenCode, and anything that speaks MCP |
+| Works with | Claude Code, Codex, Grok Build, Cursor, Kimi Code, Antigravity, Devin, OpenCode, Gemini CLI, VS Code, and anything that speaks MCP |
 
 ## Start in five minutes
 
@@ -25,14 +25,16 @@ docker compose up -d --build
 
 Fill in `DOMAIN`, `DATABASE_PASSWORD` and `SERVER_KEY` in `.env` first. Then open your domain and make the first account: it is the admin of the server. Without a domain, or without Docker: [run it without Docker](docs/without-docker.md).
 
-Then, on each developer's computer:
+Then make a project in your browser. Each developer runs this in their project folder:
 
 ```
 npm install -g https://your-server/counterpart.tgz
-counterpart login https://your-server
-counterpart link
-counterpart start
+counterpart setup https://your-server/team/project
 ```
+
+It signs them in, connects every AI agent on the computer, and keeps the folder in step. **[The complete guide, with a picture of every step](docs/walkthrough.md)**
+
+Only want to try it? [The desktop app](docs/desktop.md) for Windows, macOS and Linux has the server and the database inside.
 
 ## How it fits together
 

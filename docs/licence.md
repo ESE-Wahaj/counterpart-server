@@ -19,8 +19,8 @@ A space of your own is a team too, so you and one other person are free there.
 ## Get a licence
 
 1. Open your team, then **Licence**.
-2. Choose **Ask for a licence**. The page then shows how to pay.
-3. When the payment has arrived, the licence is switched on for your team. You do not have to paste anything.
+2. Choose **Ask for a licence**. The page then shows how to pay, or we write to your email address about it.
+3. When the payment has arrived, a person switches the licence on for your team. You do not have to paste anything.
 
 For your own server you receive a key, a long text that starts with `CPL1.`. Paste it under **Licence** on your server. It is checked on your server and never contacts ours, so it also works without internet.
 

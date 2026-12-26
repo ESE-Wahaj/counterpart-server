@@ -1,6 +1,6 @@
 # The server agent
 
-The server agent is a teammate without a person. It runs Claude Code, Codex, Gemini CLI or OpenCode on a computer that is always on. Tell it what to change, and it answers with a tested change.
+The server agent is a teammate without a person. It runs Claude Code, Codex, Gemini CLI, OpenCode, Grok Build, Kimi Code or Devin on a computer that is always on. Tell it what to change, and it answers with a tested change.
 
 ```mermaid
 flowchart LR
@@ -59,7 +59,7 @@ One agent can serve several projects: separate their keys with commas. Without D
 
 | Setting on the page | Default | Range |
 |---|---|---|
-| Which AI builds | The first one it finds | Claude Code, Codex, Gemini CLI, OpenCode |
+| Which AI builds | The first one it finds | Claude Code, Codex, Gemini CLI, OpenCode, Grok Build, Kimi Code, Devin. The first four are in our Docker image. Install the others yourself |
 | Most it may spend on one build | 3 US dollars | 1 to 100. Claude Code obeys this. For others, the time limit applies |
 | Minutes for one build | 20 | 1 to 120 |
 | Builds at the same time | 2 | 1 to 6. Each one needs memory |

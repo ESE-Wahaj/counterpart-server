@@ -5,9 +5,20 @@ Pick the line that fits you.
 | You are | Go to |
 |---|---|
 | Invited by a teammate | [Join a team](#join-a-team) |
-| The first person, with a server that already runs | [Start a project](#start-a-project) |
+| New, and you like pictures | [The complete guide](walkthrough.md) |
+| New, with a project of your own | [Start a project](#start-a-project) |
 | Curious, on your own computer | [Try the demo](#try-the-demo) |
 | Setting up the server | [With Docker](deploy.md) or [without Docker](without-docker.md) |
+
+## Which address
+
+Counterpart runs in more than one place. Use your address wherever this page says `your-server`.
+
+| You use | Your address |
+|---|---|
+| The online service | `counter-part.org` |
+| Your team's own server | The one your team gave you |
+| [The desktop app](desktop.md) | `127.0.0.1:4757`, with `http://` |
 
 ## What you need
 
@@ -27,35 +38,25 @@ Pick the line that fits you.
 npm install -g https://your-server/counterpart.tgz
 ```
 
-**3. Sign in.** Your browser opens. Check that it shows the same code as the terminal, then allow it.
-
-```
-counterpart login https://your-server
-```
-
-**4. Connect an empty folder.** Replace `team/project` with the two names in the project's web address.
+**3. Connect an empty folder.** Copy the project's address from your browser.
 
 ```
 mkdir shop
 cd shop
-counterpart link team/project
+counterpart setup https://your-server/team/project
 ```
 
-You get the newest version of every file. Agents on your computer are connected too.
+| It does | You do |
+|---|---|
+| Opens your browser | Check that it shows the same code as the terminal, then allow it |
+| Brings the newest version of every file | Nothing |
+| Connects every AI agent on your computer | Nothing |
+| Shows the commands that install, test and start the project | Read them, then type `yes` |
+| Starts | Leave it running while you work |
 
-**5. Read the project's commands and accept them.** These are the commands that install, test and start the project.
+Tomorrow, `counterpart start` in the same folder is enough.
 
-```
-counterpart trust
-```
-
-**6. Start.** Leave this running while you work.
-
-```
-counterpart start
-```
-
-**7. Start your agent in that folder** and ask it:
+**4. Start your agent in that folder** and ask it:
 
 ```
 Use counterpart to tell me what is happening in this project.
@@ -66,23 +67,18 @@ Use counterpart to tell me what is happening in this project.
 
 ## Start a project
 
-1. Sign in to the web app and press **New project**.
+1. Make an account. Online, that is [counter-part.org/signup](https://counter-part.org/signup). Then press **New project**.
 2. In the folder that holds your code, run:
 
 ```
 npm install -g https://your-server/counterpart.tgz
-counterpart login https://your-server
-counterpart link team/project
+counterpart setup https://your-server/team/project
 ```
+
+Your files become version 1.
 
 3. Open the new file `counterpart.json`. Counterpart guessed your test and start commands. Correct them if needed. See [counterpart.json](counterpart-json.md).
-4. Share version 1:
-
-```
-counterpart start
-```
-
-5. In the web app open **People**, press **Invite**, and send the link. See [Your account and team](account.md).
+4. In the web app open **People**, press **Invite**, and send the link. See [Your account and team](account.md).
 
 ## Try the demo
 

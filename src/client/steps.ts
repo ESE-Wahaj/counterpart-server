@@ -4,6 +4,9 @@ export interface Step { at: number; kind: "read" | "edit" | "say" | "run"; text:
 const plainCommand = (c: unknown) => String(c ?? "").replace(/^"?[^"\s]*(?:powershell(?:\.exe)?|pwsh(?:\.exe)?|bash|zsh|sh)"?\s+(?:-Command|-lc|-c)\s+/i, "").replace(/^(["'])([\s\S]*)\1$/, "$2");
 const short = (s: unknown, n = 400) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
+/** The words in a message, whether it is one text or a list of parts. */
+export const said = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text ?? "").join("\n") : "").trim();
+
 export function stepsOf(line: string, root: string): { steps: Step[]; cost?: number } {
   let j: any;
   try { j = JSON.parse(line); } catch { return { steps: [] }; }
@@ -34,6 +37,11 @@ export function stepsOf(line: string, root: string): { steps: Step[]; cost?: num
   // OpenCode
   if (j.type === "tool_use" && j.part) tool(j.part.tool ?? "", j.part.state?.input);
   if (j.type === "text" && j.part?.text?.trim()) steps.push({ at, kind: "say", text: short(j.part.text) });
+  // Kimi
+  if (j.role === "assistant") {
+    if (said(j.content)) steps.push({ at, kind: "say", text: short(said(j.content)) });
+    for (const t of j.tool_calls ?? []) { let a = {}; try { a = JSON.parse(t.function?.arguments ?? "{}"); } catch { /* the name alone still says what it does */ } tool(t.function?.name ?? "", a); }
+  }
   const cost = j.type === "result" ? j.total_cost_usd : j.type === "step_finish" ? j.part?.cost : undefined;
   return { steps, ...(typeof cost === "number" ? { cost } : {}) };
 }

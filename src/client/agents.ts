@@ -5,13 +5,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Local } from "./config.ts";
 import { agentKeys, run, tail } from "./run.ts";
-import { type Step, stepsOf } from "./steps.ts";
+import { type Step, said, stepsOf } from "./steps.ts";
 
 /** This program: one file when it was installed from a server, src/cli.ts when it runs from its own source. */
 const CLI = fileURLToPath(import.meta.url.endsWith("/cli.js") ? import.meta.url : new URL("../cli.ts", import.meta.url));
 interface Agent {
   name: string; bin?: string;
-  /** How to run it unattended on a clean copy: files only, prompt on standard input. */
+  /** How to run it unattended on a clean copy: files only. The prompt is on standard input, and in prompt.md next to the answer file for those that cannot read it there. */
   build?(local: Local, answerFile: string, readOnly?: boolean): string;
   answer?(output: string, answerFile: string): { text: string; error: boolean };
   /** Where this agent reads its tools from in a project folder. */
@@ -45,10 +45,42 @@ export const AGENTS: Record<string, Agent> = {
     build: () => "opencode run --format json --pure",
     answer: (out) => ({ text: lines(out).filter((x) => x.type === "text").map((x) => x.part?.text ?? "").join("\n") || tail(out, 1500), error: lines(out).some((x) => x.type === "error") }),
   },
+  grok: {
+    name: "Grok Build", bin: "grok", file: ".grok/config.toml", add: (c) => c,
+    // A refusal always wins over the general yes, so it can change files and nothing else.
+    build: (_, file, readOnly) => `grok --no-auto-update --prompt-file "${beside(file, "prompt.md")}" --always-approve ${readOnly ? `--tools "read_file,grep,list_dir"` : `--disallowed-tools "run_terminal_cmd,web_search,web_fetch,Agent"`} --deny "Bash" --deny "WebFetch" --deny "WebSearch" --deny "MCPTool"${readOnly ? ` --deny "Edit" --deny "Write"` : ""} --no-memory --output-format streaming-messages-json`,
+    answer: (out) => { const j = lines(out).reverse().find((x) => typeof x.result === "string"); return { text: j?.result ?? tail(out, 1500), error: j?.is_error === true }; },
+  },
+  kimi: {
+    name: "Kimi Code", bin: "kimi", file: ".kimi-code/mcp.json", add: servers,
+    // It approves everything when nobody is there, so the tools themselves are taken away. The two generations of the program want this written differently.
+    build: (_, file, readOnly) => {
+      if (olderKimi()) {
+        const f = beside(file, "agent.yaml"), no = ["shell:Shell", "web:SearchWeb", "web:FetchURL", "agent:Agent", ...(readOnly ? ["file:WriteFile", "file:StrReplaceFile"] : [])];
+        writeFileSync(f, `version: 1\nagent:\n  extend: default\n  exclude_tools:\n${no.map((t) => `    - "kimi_cli.tools.${t}"\n`).join("")}`);
+        return `kimi --print --output-format stream-json --agent-file "${f}"`;
+      }
+      const f = beside(file, "agent.md");
+      writeFileSync(f, `---\nname: counterpart-builder\ndescription: Changes files in this folder and nothing else\ntools: Read, Grep, Glob${readOnly ? "" : ", Edit, Write"}\nsubagents: []\n---\n\${base_prompt}\n`);
+      return `kimi --prompt --stdin --output-format stream-json --agent-file "${f}"`;
+    },
+    answer: (out) => ({ text: lines(out).filter((x) => x.role === "assistant").map((x) => said(x.content)).filter(Boolean).at(-1) ?? tail(out, 1500), error: false }),
+  },
+  devin: {
+    name: "Devin CLI", bin: "devin", file: ".devin/mcp_config.local.json", add: servers,
+    // Edits are allowed, commands would need a yes that nobody can give. The copy is new each time, so it was never trusted before.
+    build: (_, file, readOnly) => `devin --print --prompt-file "${beside(file, "prompt.md")}" --permission-mode ${readOnly ? "normal" : "accept-edits"} --respect-workspace-trust false`,
+    answer: (out) => ({ text: out.trim() || "It gave no answer.", error: false }),
+  },
   cursor: { name: "Cursor", file: ".cursor/mcp.json", add: servers },
   antigravity: { name: "Antigravity", file: ".agents/mcp_config.json", add: servers },
   vscode: { name: "VS Code (Copilot)", file: ".vscode/mcp.json", add: (c, command, args) => ({ ...c, servers: { ...c.servers, counterpart: { type: "stdio", command, args } } }) },
 };
+
+const beside = (file: string, name: string) => join(dirname(file), name);
+let older: boolean | undefined;
+/** Kimi's first command line counts 1.x and has --print. The newer Kimi Code has --prompt with --stdin. */
+const olderKimi = () => (older ??= /--print\b/.test(spawnSync("kimi", ["--help"], { encoding: "utf8", windowsHide: true, shell: process.platform === "win32" }).stdout ?? ""));
 
 const found = new Map<string, boolean>();
 export function installed(id: string): boolean {
@@ -70,12 +102,13 @@ export async function runAgent(local: Local, cwd: string, prompt: string, opts: 
   try {
     const agent = local.agentCommand ? AGENTS.claude! : AGENTS[builder(local)]!;
     if (!agent.build) throw new Error(`${agent.name} cannot build unattended. Pick another: counterpart agents use claude`);
+    writeFileSync(beside(file, "prompt.md"), prompt);
     // The builder never sees this terminal's Counterpart sign-in.
     let cost = 0;
     const onLine = (l: string) => { const x = stepsOf(l, cwd); cost += x.cost ?? 0; for (const s of x.steps) opts.onStep?.(s); };
     const r = await run(local.agentCommand ?? agent.build(local, file, opts.readOnly), cwd, { free: true, onLine, input: prompt, env: { ...agentKeys, COUNTERPART_HOME: dir }, timeoutMs: opts.timeoutMs, signal: opts.signal });
-    const said = agent.answer!(r.ok || r.stdout.trim() ? r.stdout : r.output, file);
-    return { ok: r.ok && !said.error, text: said.text, timedOut: r.timedOut, cost };
+    const end = agent.answer!(r.ok || r.stdout.trim() ? r.stdout : r.output, file);
+    return { ok: r.ok && !end.error, text: end.text, timedOut: r.timedOut, cost };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

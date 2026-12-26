@@ -39,6 +39,7 @@ test("a goal is planned, approved by a person, and built part by part, side by s
   assert.equal(done.parts[2].title, "Join them"); assert.ok(Math.abs(done.spent - 0.55) < 0.001, `cost ${done.spent}`);
   const files = (await ali.browser.get("graph")).nodes.map((n: any) => n.label); for (const f of ["one.txt", "two.txt", "three.txt"]) assert.ok(files.includes(f), f);
   assert.ok((await ali.browser.get("insights")).spent > 0.5);
+  const paid = (await ali.browser.get("insights")).costs; assert.equal(paid.length, 1, "one agent, one month"); assert.ok(paid[0].robot && paid[0].built === 3 && paid[0].planned === 1 && Math.abs(paid[0].cost - 0.55) < 0.001, JSON.stringify(paid));
 });
 test("what an agent learned becomes a note, and a note whose file changed later says so", async () => {
   const find = async (t: string) => (await ali.browser.get("notes")).find((n: any) => n.title === t);

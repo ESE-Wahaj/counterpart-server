@@ -1,18 +1,58 @@
-# The app for Windows
+# The desktop app
 
-Counterpart as one program on your own computer. It has the complete interface, a server and a database inside. Your code, notes and conversations stay on your computer, and it works without internet.
+Counterpart as one program for Windows, macOS and Linux. It has the complete interface, a server and a database inside. Your code, notes and conversations stay on your computer, and it works without internet.
 
 ## Install
 
-1. Download `Counterpart_x64-setup.exe` from the [releases](https://github.com/ESE-Wahaj/counterpart-server/releases).
-2. Open it. It installs for you alone and needs no administrator.
-3. Windows may say **Windows protected your PC**, because the file is not signed with a paid certificate. The release page lists its SHA-256. Compare it in PowerShell before you go on:
+| Your computer | File |
+|---|---|
+| Windows 10 or 11, 64 bit | `Counterpart_x64-setup.exe` |
+| Mac with an Apple chip, macOS 12 or newer | `Counterpart_mac-apple.dmg` |
+| Mac with an Intel chip, macOS 12 or newer | `Counterpart_mac-intel.dmg` |
+| Ubuntu 22.04, Debian 12 or newer | `Counterpart_linux_x64.deb` |
+| Other Linux, 64 bit | `Counterpart_linux_x64.AppImage` |
+
+Get the file from the [releases](https://github.com/ESE-Wahaj/counterpart-server/releases). We do not have paid signing certificates yet, so your computer may warn you. The release page lists the SHA-256 of every file. Compare it before you go on.
+
+### Windows
 
 ```
 Get-FileHash .\Counterpart_x64-setup.exe
 ```
 
-If it is the same, choose **More info**, then **Run anyway**.
+If it is the same, open the file. At **Windows protected your PC** choose **More info**, then **Run anyway**. It installs for you alone and needs no administrator.
+
+### macOS
+
+```
+shasum -a 256 Counterpart_mac-*.dmg
+```
+
+1. If it is the same, open the file and drag **Counterpart** into **Applications**.
+2. Open it. macOS says that it cannot check the app. Close that message.
+3. Open **System Settings**, then **Privacy & Security**. Scroll down and choose **Open Anyway**. This is needed once.
+
+### Linux
+
+```
+sha256sum Counterpart_linux_x64.*
+```
+
+On Ubuntu and Debian:
+
+```
+sudo apt install ./Counterpart_linux_x64.deb
+```
+
+On others:
+
+```
+chmod +x Counterpart_linux_x64.AppImage
+./Counterpart_linux_x64.AppImage
+```
+
+> [!NOTE]
+> Some Linux desktops, such as GNOME, hide the small icons of running programs. Then open Counterpart again to bring its window back, and stop it with `counterpart-desktop --quit`.
 
 ## The first start
 
@@ -21,7 +61,7 @@ If it is the same, choose **More info**, then **Run anyway**.
 | **Start here** | Counterpart sets up its own database, about a minute, and opens. Make your account: it is the admin of this computer's Counterpart |
 | **With a teammate, or on a server** | Paste an invitation link, or the address of a server |
 
-Next time it opens where you left off. To change it: right-click the icon next to the clock, then **Start page**.
+Next time it opens where you left off. To change it, use the small Counterpart icon: next to the clock on Windows and Linux, in the menu bar on macOS. Choose **Start page**.
 
 ## Connect your agent
 
@@ -37,16 +77,14 @@ Or link your project folder, so it stays in step and your agent can build for te
 
 ```
 npm install -g http://127.0.0.1:4757/counterpart.tgz
-counterpart login http://127.0.0.1:4757
-counterpart link
-counterpart start
+counterpart setup http://127.0.0.1:4757/team/project
 ```
 
 The exact lines for each agent are in the app, under **MCP**.
 
 ## Let teammates connect
 
-1. Switch on **Let teammates connect**, on the start page or at the icon next to the clock. Windows asks once whether to allow it: choose private networks.
+1. Switch on **Let teammates connect**, on the start page or at the small icon. Windows and macOS ask once whether to allow it. On Windows choose private networks.
 2. In the app, open your project, then **People**, then **Invite**.
 3. Send the link. Your teammate pastes it into the start page of their own Counterpart app.
 
@@ -67,7 +105,7 @@ The link holds the fingerprint of your computer's certificate. Your teammate's a
 
 ## Where things are
 
-Right-click the icon next to the clock, then **Where my data is**.
+Open the menu of the small icon, then **Where my data is**.
 
 | Folder or file | What |
 |---|---|
@@ -88,6 +126,6 @@ Closing the window leaves Counterpart running, because teammates may be connecte
 | 4758 | Teammates, only while it is switched on | Your network, encrypted |
 | 4759 | The way to a teammate's computer | This computer only |
 
-Each teammate's computer gets a local address of its own, such as `127.88.12.7:4759`. Browsers share sign-ins between the ports of one address, so this keeps your sign-in here away from their computer. Use the address your app shows when you connect an agent or run `counterpart login`.
+Each teammate's computer gets a local address of its own, such as `127.88.12.7:4759`. On macOS it is `localhost:4759`. Browsers share sign-ins between the ports of one address, so this keeps your sign-in here away from their computer. Use the address your app shows when you connect an agent or run `counterpart login`.
 
-To close Counterpart from a script: `counterpart-desktop.exe --quit`.
+To close Counterpart from a script, start the program again with `--quit`. On Windows that is `counterpart-desktop.exe --quit`.

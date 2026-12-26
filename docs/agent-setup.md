@@ -10,13 +10,10 @@ Find your agent and copy its lines. In every line, replace `https://your-server/
 
 ```
 npm install -g https://your-server/counterpart.tgz
-counterpart login https://your-server
-counterpart link team/project
-counterpart trust
-counterpart start
+counterpart setup https://your-server/team/project
 ```
 
-`counterpart link` connects Claude Code, Codex, Gemini CLI and OpenCode if they are installed, and Cursor and VS Code if the folder has a `.cursor` or `.vscode` folder. If you installed an agent later, connect it with `counterpart agents connect` and its name. Restart the agent afterwards.
+It signs you in through your browser, connects the folder and its agents, shows the commands the project runs, and starts. It connects Claude Code, Codex, Gemini CLI, OpenCode, Grok Build, Kimi Code and Devin if they are installed. It connects Cursor, VS Code and Antigravity if the folder has a `.cursor`, `.vscode` or `.agents` folder. If you installed an agent later, connect it with `counterpart agents connect` and its name. Restart the agent afterwards.
 
 ## Use a token instead of the browser
 
@@ -93,6 +90,34 @@ counterpart agents connect codex
 
 This writes `.codex/config.toml`. Check with `codex mcp list`.
 
+## Grok Build
+
+By address:
+
+```
+grok mcp add --transport http counterpart https://your-server/mcp/team/project
+```
+
+Then start Grok, type this, and press `i` on **counterpart** to sign in:
+
+```
+/mcps
+```
+
+With a token. Keep the single quotes: Grok then reads the token from the environment, and it is not written down.
+
+```bash
+grok mcp add --transport http counterpart https://your-server/mcp/team/project --header 'Authorization: Bearer ${COUNTERPART_TOKEN}'
+```
+
+In a linked folder:
+
+```
+counterpart agents connect grok
+```
+
+Check with `grok mcp doctor counterpart`.
+
 ## Cursor
 
 By address. Put this in `.cursor/mcp.json` in your project, then sign in from Cursor's MCP settings:
@@ -130,6 +155,50 @@ counterpart agents connect cursor
 
 Check in Cursor's settings, under MCP. The MCP page also has a button, **Add to Cursor**.
 
+## Kimi Code
+
+By address. Put this in `.kimi-code/mcp.json` in your project:
+
+```json
+{
+  "mcpServers": {
+    "counterpart": {
+      "url": "https://your-server/mcp/team/project"
+    }
+  }
+}
+```
+
+Then start Kimi Code and sign in:
+
+```
+/mcp-config login counterpart
+```
+
+With a token, in the same file:
+
+```json
+{
+  "mcpServers": {
+    "counterpart": {
+      "url": "https://your-server/mcp/team/project",
+      "bearerTokenEnvVar": "COUNTERPART_TOKEN"
+    }
+  }
+}
+```
+
+In a linked folder:
+
+```
+counterpart agents connect kimi
+```
+
+Check with `/mcp` in Kimi Code.
+
+> [!NOTE]
+> There is an older Kimi command line too. If `kimi --version` starts with 1, run `kimi mcp add --transport http --auth oauth counterpart https://your-server/mcp/team/project`, then `kimi mcp auth counterpart`. Check with `kimi mcp test counterpart`.
+
 ## Gemini CLI
 
 By address:
@@ -163,6 +232,45 @@ counterpart agents connect gemini
 ```
 
 This writes `.gemini/settings.json`. Check with `gemini mcp list`.
+
+## Devin
+
+**The command line.** In your project folder:
+
+```
+devin mcp add counterpart https://your-server/mcp/team/project
+devin mcp login counterpart
+```
+
+With a token, put this in `.devin/mcp_config.local.json`. That file is for this computer only and stays out of Git, so the token may stand in it:
+
+```json
+{
+  "mcpServers": {
+    "counterpart": {
+      "url": "https://your-server/mcp/team/project",
+      "headers": {
+        "Authorization": "Bearer paste the token here"
+      }
+    }
+  }
+}
+```
+
+In a linked folder:
+
+```
+counterpart agents connect devin
+```
+
+Check with `devin mcp list`.
+
+**Devin on the web.** Your server needs a public https address.
+
+1. Open **Customize**, then **MCPs**.
+2. Press **+**, then **New MCP**.
+3. Choose **HTTP** and give the address of your project.
+4. Save, then press **Connect** and sign in.
 
 ## VS Code
 

@@ -31,7 +31,9 @@ jobs:
       # Starts the same thing people deploy, on a throwaway computer, and calls it.
       - run: |
           printf 'DOMAIN=localhost\nDATABASE_PASSWORD=%s\nSERVER_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env
-          docker compose up -d --build --wait --wait-timeout 180
+          docker compose build
+          # Port 443 of the borrowed computer is sometimes still in use for a moment.
+          for i in 1 2 3 4; do docker compose up -d --wait --wait-timeout 180 && break; [ $i = 4 ] && exit 1; sudo ss -ltnp "sport = :443"; docker compose down; sleep 10; done
           curl -fsSk --retry 10 --retry-all-errors --retry-delay 2 https://localhost/health
           curl -fsSk https://localhost/ | grep -qi '<div id="root">'
       - if: failure()

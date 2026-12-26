@@ -47,8 +47,6 @@ flowchart LR
 
 ## Where to go next
 
-<!-- all pages -->
-
 | You want to | Read |
 |---|---|
 | Try it, or join a team | [Quick start](quick-start.md) |

@@ -48,4 +48,4 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 - A run between two people on two separate computers.
 - The connection with the real GitHub. It was tested with a stand-in that follows its rules.
 - A real team using it for a longer time, and how much time it saves.
-- Codex, Gemini, Cursor, VS Code, OpenCode, Windsurf, Antigravity and the Claude and ChatGPT apps by address.
+- Codex, Gemini, Cursor, VS Code, OpenCode, Grok Build, Kimi Code, Devin, Windsurf, Antigravity and the Claude and ChatGPT apps by address.

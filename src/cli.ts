@@ -16,6 +16,8 @@ import { Workspace } from "./client/workspace.ts";
 const HELP = `Counterpart: ask for what you need, and only working code reaches you.
 
 Set up
+  counterpart setup <address>    All of it in one go: sign in, connect this folder and every AI agent on this computer, start.
+                                 The address is the one of your project, such as https://counter-part.org/team/shop
   counterpart login [server]     Sign in on this computer, confirmed in your browser
   counterpart link [org/project] Connect this folder to a project
   counterpart start              Keep this folder in sync and handle requests
@@ -88,7 +90,7 @@ function openBrowser(url: string) {
 
 const ask = (question: string) => new Promise<string>((done) => { const rl = createInterface({ input: process.stdin, output: process.stdout }); rl.question(question, (a) => { rl.close(); done(a.trim()); }); });
 
-async function login(server: string | undefined, print: string | undefined, noOpen: boolean | undefined) {
+async function login(server: string | undefined, print: string | undefined, noOpen: boolean | undefined, next = " Next, in a project folder: counterpart link") {
   const old = loadAccount(), address = (server ?? old?.server ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
   const url = new URL(address.includes("://") ? address : `https://${address}`);
   if (url.protocol === "http:" && !/^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(url.hostname)) throw new Error("Only a server on this computer may be used without encryption. Use its https address.");
@@ -111,11 +113,40 @@ async function login(server: string | undefined, print: string | undefined, noOp
   for (;;) {
     await new Promise((r) => setTimeout(r, 1500));
     const r = await api.post("/device/finish", { deviceCode });
-    if (r.token) { saveAccount({ ...at, token: r.token }); console.log("Signed in. Next, in a project folder: counterpart link"); return; }
+    if (r.token) { saveAccount({ ...at, token: r.token }); console.log(`Signed in.${next}`); return; }
   }
 }
 
-async function link(want: string | undefined) {
+/** Sign-in, folder, agents and commands, one after the other. It can be run again: whatever is done already is skipped. */
+async function setup(address: string | undefined, print: string | undefined, noOpen: boolean | undefined): Promise<boolean> {
+  let u: URL | undefined; try { u = new URL(address ?? ""); } catch { /* explained below */ }
+  const [org, slug] = u?.pathname.split("/").filter(Boolean) ?? [];
+  if (!u || !/^https?:$/.test(u.protocol) || !org || !slug) throw new Error("Give the address of your project, as your browser shows it. For example: counterpart setup https://counter-part.org/team/shop");
+  const root = process.cwd(), want = `${org}/${slug}`, account = loadAccount();
+  const linked = existsSync(join(root, ".counterpart", "local.json")) ? loadLocal(root) : undefined;
+  if (linked && (linked.server !== u.origin || `${linked.org}/${linked.slug}` !== want)) throw new Error(`This folder belongs to ${linked.org}/${linked.slug} on ${linked.server}. Use another folder for ${want}.`);
+  const signedIn = account?.server === u.origin && await new Api(account).get("/me").then(() => true, (e) => { if (e.status === 401) return false; throw e; });
+  if (!signedIn) await login(u.origin, print, noOpen, "");
+  const works = linked && await new Api(linked).get("brief").then(() => true, (e) => { if (e.status === 401) return false; throw e; });
+  if (works) attach(root, linked.projectName, linked.name); else if (!(await link(want, false))) return false;
+  const local = loadLocal(root), config = projectConfig(root);
+  if (local.trusted !== fingerprint(config)) {
+    console.log(`\nTo test work before it is shared, these commands of the project will run on your computer:\n${JSON.stringify(config, null, 2)}`);
+    if (!process.stdin.isTTY) { console.log("Read them, then run: counterpart trust\nAfter that: counterpart start"); return false; }
+    if (!/^y(es)?$/i.test(await ask("Allow them? (yes/no) "))) { console.log("Nothing was allowed. When you have looked at them: counterpart trust, then counterpart start"); return false; }
+    saveLocal(root, { ...local, trusted: fingerprint(config) });
+  }
+  console.log(`\nReady. Start your AI agent in this folder and ask it: "Use counterpart to tell me what is happening in this project."\nAn agent that was already open has to be restarted once.\n`);
+  return true;
+}
+/** Every agent on this computer gets the project's tools. */
+function attach(root: string, project: string, me: string) {
+  const agents = Object.keys(AGENTS).filter((id) => installed(id) || (id === "cursor" && existsSync(join(root, ".cursor"))) || (id === "vscode" && existsSync(join(root, ".vscode"))) || (id === "antigravity" && existsSync(join(root, ".agents")))), done = agents.filter((id) => { try { connect(root, id); return true; } catch (e) { console.log((e as Error).message); return false; } });
+  console.log(`Connected to ${project} as ${me}.${done.length ? ` Agents: ${done.map((id) => AGENTS[id]!.name).join(", ")}.` : " No AI agent was found on this computer yet. Install one, then run this again."}`);
+}
+
+/** Returns whether the folder is ready to start. */
+async function link(want: string | undefined, hints = true): Promise<boolean> {
   const account = loadAccount(), root = process.cwd();
   if (!account) throw new Error("Sign in first: counterpart login <server address>");
   if (existsSync(join(root, ".counterpart", "local.json"))) {
@@ -140,13 +171,11 @@ async function link(want: string | undefined) {
   if (first) local.trusted = fingerprint(projectConfig(root));
   const ws = new Workspace(root, new Api(local));
   saveLocal(root, local); exclude(root, ".counterpart/");
-  const agents = Object.keys(AGENTS).filter((id) => installed(id) || (id === "cursor" && existsSync(join(root, ".cursor"))) || (id === "vscode" && existsSync(join(root, ".vscode"))) || (id === "antigravity" && existsSync(join(root, ".agents"))));
-  for (const id of agents) try { connect(root, id); } catch (e) { console.log((e as Error).message); }
-  console.log(`Connected to ${p.name} as ${d.name}.${agents.length ? ` Agents: ${agents.map((id) => AGENTS[id]!.name).join(", ")}.` : ""}`);
-  if (first) return console.log("Check the commands in counterpart.json, then run: counterpart start");
+  attach(root, p.name, d.name);
+  if (first) { console.log(hints ? "Check the commands in counterpart.json, then run: counterpart start" : "You are the first one here, so your files become version 1. The commands to test and start it are in counterpart.json."); return true; }
   const r = await ws.pull();
-  if (r.conflicts.length) return console.log(`These files here differ from the project: ${r.conflicts.slice(0, 10).join(", ")}${r.conflicts.length > 10 ? ` and ${r.conflicts.length - 10} more` : ""}\nNothing was changed. To combine them: counterpart pull --markers\nOr connect an empty folder instead.`);
-  console.log(`Received ${r.changed.length} files (version ${r.to}). Next, read the project's commands: counterpart trust`);
+  if (r.conflicts.length) { console.log(`These files here differ from the project: ${r.conflicts.slice(0, 10).join(", ")}${r.conflicts.length > 10 ? ` and ${r.conflicts.length - 10} more` : ""}\nNothing was changed. To combine them: counterpart pull --markers\nOr connect an empty folder instead.`); return false; }
+  console.log(`Received ${r.changed.length} files (version ${r.to}).${hints ? " Next, read the project's commands: counterpart trust" : ""}`); return true;
 }
 
 async function main() {
@@ -172,11 +201,13 @@ async function main() {
   if (command === "runner") { const { runner } = await import("./runner.ts"); return runner(); }
   if (command === "login") return login(args[0], opt.fingerprint, opt["no-open"]);
   if (command === "logout") { rmSync(dataDir("account.json"), { force: true }); return console.log("Signed out on this computer. Connected folders keep working. To end those too, open Account in the web app."); }
-  if (command === "link") return link(args[0]);
+  if (command === "setup" && !(await setup(args[0], opt.fingerprint, opt["no-open"]))) return;
+  if (command === "link") return void await link(args[0]);
   if (command === "mcp") { const { startMcp } = await import("./mcp.ts"); return startMcp(args[0] ? resolve(args[0]) : findRoot()); }
 
   const root = findRoot(), local = loadLocal(root), api = new Api(local), ws = new Workspace(root, api);
   switch (command) {
+    case "setup":
     case "start": {
       const { startDaemon } = await import("./client/daemon.ts"), d = await startDaemon(root);
       console.log(`Watching ${root}\nPress Ctrl+C to stop.`);
