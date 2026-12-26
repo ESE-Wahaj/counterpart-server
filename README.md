@@ -100,4 +100,4 @@ Counterpart is new, and small contributions change it a lot. You do not need to 
 
 [Contributing](CONTRIBUTING.md) · [Getting help](SUPPORT.md) · [Changes](CHANGELOG.md) · [Known limits](docs/limits.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Report a security problem](SECURITY.md)
 
-Website: [counter-part.org](https://counter-part.org) · [Blog](https://counter-part.org/blog/) · [YouTube](https://www.youtube.com/channel/UC3u0LrX3ylV36QU02FufYzQ) · [X](https://x.com/Counterpartorg)
+Website: [counter-part.org](https://counter-part.org) · [Blog](https://counter-part.org/blog/) · [YouTube](https://www.youtube.com/channel/UC3u0LrX3ylV36QU02FufYzQ) · [X](https://x.com/Counterpartorg), [LinkedIn](https://www.linkedin.com/company/counterpartorg/)
