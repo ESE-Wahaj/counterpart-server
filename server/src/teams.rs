@@ -1,5 +1,5 @@
 //! Organisations, projects, who is in them, invites and tokens.
-use crate::{base::*, licences, one, rows, rules, run};
+use crate::{base::*, licences, mail, one, rows, rules, run};
 use axum::{Json, extract::{Path, State}};
 use serde_json::{Value, json};
 
@@ -22,7 +22,7 @@ pub async fn create_org(State(app): St, who: Caller, Json(j): Json<Value>) -> Ou
     Ok(Json(json!({ "id": id, "slug": s })))
 }
 /// The app's own addresses. An organisation with one of these names could never be opened.
-const KEPT: [&str; 41] = ["home", "start", "compare", "security", "blog", "changelog", "app", "sitemap", "robots", "contact", "help", "download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
+const KEPT: [&str; 46] = ["join", "confirm", "forgot", "auth", "guides", "home", "start", "compare", "security", "blog", "changelog", "app", "sitemap", "robots", "contact", "help", "download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
 pub async fn new_org(tx: &mut sqlx::PgConnection, user: &str, name: &str, want: &str) -> Result<(String, String), Fail> {
     let id = new_id();
     let mut s = if KEPT.contains(&want) || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_names WHERE slug = $1)").bind(want).fetch_one(&mut *tx).await? { format!("{want}-{}", &new_id()[..4]) } else { want.to_string() };
@@ -217,6 +217,7 @@ pub async fn set_member(State(app): St, who: Caller, Path((p, user)): Path<(Stri
 
 pub async fn create_invite(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Json<Value>) -> Out {
     who.person()?;
+    if app.set.desktop && app.set.share_mark.is_empty() { return fail(409, "This project is only on this computer, so a link could not reach it. Switch on \"Let teammates connect\" first."); }
     let project = j["project"].as_str();
     // A project admin may invite people to their own project, as ordinary members.
     let (org, role) = org_role(&app, &who, &s, project.is_none()).await?;
@@ -226,12 +227,25 @@ pub async fn create_invite(State(app): St, who: Caller, Path(s): Path<String>, J
     if !["admin", "write", "read"].contains(&project_role) { return fail(400, "Pick admin, write or read."); }
     if let Some(p) = project { if enter(&app, &who, p, Role::Admin, "").await?.org != org { return fail(400, "That project is in another organisation."); } }
     let uses = j["uses"].as_i64().unwrap_or(1).clamp(1, 200) as i32;
-    let email = text(&j, "email", 200).to_lowercase();
+    let email = text(&j, "email", 200).to_lowercase(); let to = if email.is_empty() { None } else { Some(email.clone()) };
     let rule = if project.is_some() && j["rule"].is_object() { Some(rules::clean(&j["rule"])?) } else { None };
     let code = random(24);
     run!(&app.db, "INSERT INTO invites (id, hash, org_id, org_role, project_id, project_role, email, uses, created_by, expires, area, rule) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)", new_id(), sha(&code), &org, org_role, project, project_role, if email.is_empty() { None } else { Some(email) }, uses, &who.user, now() + 7 * 86_400_000, text(&j, "area", 120), rule);
     audit(&app.db, &org, project, &who.user, "invite.created", &format!("{uses} {org_role}")).await?;
-    Ok(Json(json!({ "url": format!("{}/invite/{code}{}", app.set.share_url, app.set.share_mark) })))
+    let url = link_to(&app.set, &format!("/invite/{code}"));
+    // An email only when it was asked for, to one address, and not too many from one person.
+    let mut mailed = false;
+    if j["send"] == true && let Some(to) = to && mail::on() {
+        app.limit(format!("invite-mail {}", who.user), 10.0, 0.05)?;
+        let place: String = match project { Some(p) => sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(p).fetch_one(&app.db).await?, None => sqlx::query_scalar("SELECT name FROM orgs WHERE id = $1").bind(&org).fetch_one(&app.db).await? };
+        let (from, place) = (mail::named(&who.name), match mail::named(&place) { p if p == "Someone" => "a project".to_string(), p => p });
+        mailed = mail::send(&app, mail::Letter { to, subject: format!("{from} invites you to {place}"), title: format!("{from} invites you to {place}"), lines: vec![format!("{from} wants to build {place} together with you in Counterpart, the shared workspace for teams with AI agents."), "The link shows what you get before you join. It works for 7 days.".into()], button: Some(("Open the invitation".into(), url.clone())), small: "You got this email because somebody typed in your address. If you do not know them, do nothing.".into() });
+    }
+    Ok(Json(json!({ "url": url, "mailed": mailed })))
+}
+/// From the app on a computer the link goes through our website. That page explains it and opens the teammate's app. All of it stands behind the #, which browsers never send, so the website learns nothing.
+pub fn link_to(set: &Settings, at: &str) -> String {
+    match set.share_mark.strip_prefix("#cert=") { Some(cert) if set.desktop => format!("{}#to={}&at={at}&cert={cert}", set.join_page, set.share_url), _ => format!("{}{at}{}", set.share_url, set.share_mark) }
 }
 pub async fn delete_invite(State(app): St, who: Caller, Path((s, id)): Path<(String, String)>) -> Out {
     who.person()?;

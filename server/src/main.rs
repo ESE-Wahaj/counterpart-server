@@ -1,5 +1,5 @@
 //! Counterpart server. Holds no state of its own beyond caches, so any number can run behind one address.
-mod admin; mod analyze; mod auth; mod chats; mod code; mod base; mod github; mod goals; mod graph; mod licences; mod mcp; mod notes; mod oauth; mod ops; mod requests; mod rules; #[cfg(feature = "sell")] mod sell; mod teams; mod vault;
+mod admin; mod analyze; mod auth; mod chats; mod code; mod base; mod github; mod goals; mod graph; mod identity; mod licences; mod mail; mod mcp; mod notes; mod oauth; mod ops; mod requests; mod rules; #[cfg(feature = "sell")] mod sell; mod teams; mod vault;
 use crate::base::*;
 use axum::{Json, Router, extract::{ConnectInfo, DefaultBodyLimit, Path, State}, http::{HeaderName, HeaderValue, StatusCode, header}, response::{IntoResponse, Redirect, Response, Sse, sse::{Event, KeepAlive}}, routing::{any, delete, get, post, put}};
 use futures_util::{Stream, StreamExt};
@@ -79,7 +79,7 @@ async fn front(State(app): St, h: axum::http::HeaderMap, web: PathBuf) -> impl I
 }
 /// Only the public website belongs in search engines. A team's own server never does.
 async fn robots(State(app): St) -> impl IntoResponse {
-    if app.set.website_first { format!("User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /oauth/\n\nSitemap: {}/sitemap.xml\n", app.set.public_url) } else { "User-agent: *\nDisallow: /\n".into() }
+    if app.set.website_first { format!("User-agent: *\nDisallow: /api/\nDisallow: /mcp$\nDisallow: /mcp/\nDisallow: /oauth/\n\nSitemap: {}/sitemap.xml\n", app.set.public_url) } else { "User-agent: *\nDisallow: /\n".into() }
 }
 /// An address that is not a file: a "not found" page in the documentation, the app everywhere else.
 async fn other(uri: axum::http::Uri, web: PathBuf) -> Response {
@@ -98,7 +98,7 @@ async fn about(State(app): St, h: axum::http::HeaderMap) -> Out {
     let empty: bool = !sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await?;
     // An old cookie that no longer opens anything must not hide the way to sign up.
     let inside = match cookie(&h, cookie_name(app.set.secure)) { Some(c) => sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM sessions WHERE hash = $1 AND expires > now_ms())").bind(sha(&c)).fetch_one(&app.db).await?, None => false };
-    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty, "signedIn": inside })))
+    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty, "signedIn": inside, "ways": app.set.supabase.as_ref().map(identity::Supabase::ways), "mail": mail::on(), "desktop": app.set.desktop, "sharing": app.set.desktop && !app.set.share_mark.is_empty() })))
 }
 
 fn router(app: App, web: PathBuf) -> Router {
@@ -122,6 +122,7 @@ fn router(app: App, web: PathBuf) -> Router {
     let control = control.route("/licences", get(sell::list).post(sell::create)).route("/licences/{id}/{action}", post(sell::act));
     let api = Router::new()
         .route("/about", get(about)).route("/signup", post(auth::signup)).route("/login", post(auth::login)).route("/logout", post(auth::logout)).route("/reset", post(auth::reset))
+        .route("/auth/forgot", post(identity::forgot)).route("/auth/confirm", post(identity::confirm)).route("/auth/go/{way}", get(identity::go)).route("/auth/back", get(identity::back))
         .route("/me", get(auth::me).patch(auth::update_me)).route("/me/access", get(auth::my_access)).route("/me/access/{kind}/{id}", delete(auth::end_access))
         .route("/device", post(auth::device_start)).route("/device/finish", post(auth::device_finish)).route("/device/{code}", get(auth::device_show).post(auth::device_answer))
         .route("/orgs", post(teams::create_org)).route("/orgs/{org}", get(teams::org).put(teams::change_org)).route("/orgs/{org}/licence", get(licences::show).put(licences::add).post(licences::ask)).route("/profiles/{name}", get(teams::profile)).route("/orgs/{org}/members/{user}", put(teams::set_org_member)).route("/orgs/{org}/audit", get(teams::org_audit)).route("/orgs/{org}/projects", post(teams::create_project)).route("/orgs/{org}/invites", post(teams::create_invite)).route("/orgs/{org}/invites/{id}", delete(teams::delete_invite))
@@ -192,7 +193,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sells = false;
     // The desktop app shows itself at one address and invites teammates to another, with the certificate they should expect.
     let (share_url, share_mark) = (var("SHARE_URL", &public_url).trim_end_matches('/').to_string(), match var("SHARE_CERT", "") { c if c.is_empty() => c, c => format!("#cert={c}") });
-    let set = Settings { share_url, share_mark, key, github_api: var("GITHUB_API_URL", "https://api.github.com").trim_end_matches('/').into(), github_web: var("GITHUB_URL", "https://github.com").trim_end_matches('/').into(), origins: var("MCP_ORIGINS", "").split_whitespace().map(str::to_string).collect(), client_documents: public_url.starts_with("https://"), secure: public_url.starts_with("https://"), sells, public_url: public_url.clone(), open_signup: var("OPEN_SIGNUP", "0") == "1", website_first: var("WEBSITE_FIRST", "0") == "1", trust_proxy: var("TRUST_PROXY", "0") == "1", project_bytes: var("PROJECT_STORAGE_MB", "2048").parse::<i64>()? * 1_000_000, server_bytes: var("SERVER_STORAGE_MB", "0").parse::<i64>()? * 1_000_000, projects_each: var("MAX_PROJECTS", "0").parse()? };
+    let set = Settings { supabase: identity::Supabase::from_env()?, desktop: var("DESKTOP", "0") == "1", join_page: var("JOIN_PAGE", "https://counter-part.org/join/"), share_url, share_mark, key, github_api: var("GITHUB_API_URL", "https://api.github.com").trim_end_matches('/').into(), github_web: var("GITHUB_URL", "https://github.com").trim_end_matches('/').into(), origins: var("MCP_ORIGINS", "").split_whitespace().map(str::to_string).collect(), client_documents: public_url.starts_with("https://"), secure: public_url.starts_with("https://"), sells, public_url: public_url.clone(), open_signup: var("OPEN_SIGNUP", "0") == "1", website_first: var("WEBSITE_FIRST", "0") == "1", trust_proxy: var("TRUST_PROXY", "0") == "1", project_bytes: var("PROJECT_STORAGE_MB", "2048").parse::<i64>()? * 1_000_000, server_bytes: var("SERVER_STORAGE_MB", "0").parse::<i64>()? * 1_000_000, projects_each: var("MAX_PROJECTS", "0").parse()? };
     let http = reqwest::Client::builder().user_agent("counterpart").timeout(Duration::from_secs(60)).build()?;
     let app: App = Arc::new(Inner { db, dials: std::sync::RwLock::new(Dials { open_signup: set.open_signup, project_bytes: set.project_bytes, projects_each: set.projects_each, building: true, message: String::new() }), set, live: Default::default(), buckets: Default::default(), http, stored: Default::default() });
     std::sync::LazyLock::force(&admin::STARTED);
@@ -201,6 +202,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(teams::end_visits(app.db.clone()));
     tokio::spawn(listen(app.clone()));
     tokio::spawn(tidy(app.clone()));
+    tokio::spawn(identity::keep(app.clone()));
     tokio::spawn(admin::measure(app.db.clone()));
     let service = router(app, PathBuf::from(var("WEB_DIR", "../app/dist"))).into_make_service_with_connect_info::<SocketAddr>();
     let handle = axum_server::Handle::new();

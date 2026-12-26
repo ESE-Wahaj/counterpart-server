@@ -24,6 +24,12 @@ services:
       TRUST_PROXY: "1"
       SERVER_KEY: ${SERVER_KEY:-}
       MCP_ORIGINS: ${MCP_ORIGINS:-}
+      RESEND_KEY: ${RESEND_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_ORDERS: ${MAIL_ORDERS:-}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_KEY: ${SUPABASE_KEY:-}
+      SUPABASE_SECRET: ${SUPABASE_SECRET:-}
     depends_on: { database: { condition: service_healthy } }
     restart: unless-stopped
   proxy:

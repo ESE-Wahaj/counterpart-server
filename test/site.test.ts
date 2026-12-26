@@ -21,6 +21,9 @@ test("search engines may read a public server, and never a team's own", { skip }
   const robots = await (await get(open, "/robots.txt")).text(); assert.match(robots, /Sitemap: http/); assert.doesNotMatch(robots, /Disallow: \/\n/);
   assert.match(await (await get(own, "/robots.txt")).text(), /Disallow: \/\n/); assert.match(await (await get(open, "/home")).text(), /content="noindex"/);
   const list = [...(await (await get(open, "/sitemap.xml")).text()).matchAll(/<loc>https:\/\/counter-part\.org([^<]*)<\/loc>/g)].map((m) => m[1]!); assert.ok(list.length >= 7);
+  // No page that we list may be closed to search engines: "/mcp" once closed "/mcp-server/" too.
+  const closed = [...robots.matchAll(/^Disallow: (\S+)$/gm)].map((m) => m[1]!), shut = (p: string) => closed.some((c) => c.endsWith("$") ? p === c.slice(0, -1) : p.startsWith(c));
+  assert.deepEqual(list.filter(shut), []); for (const p of ["/api/about", "/mcp", "/mcp/ali/shop", "/oauth/token"]) assert.ok(shut(p), `${p} stays closed`);
   const seen = new Set<string>();
   for (const path of list) {
     const r = await get(open, path), html = await r.text(), title = /<title>([^<]*)</.exec(html)![1]!, say = /name="description" content="([^"]*)"/.exec(html)![1]!;
@@ -36,4 +39,12 @@ test("the documentation says when a page does not exist, and is there as plain t
   assert.match(await (await get(open, "/docs/llms.txt")).text(), /## Reference/); assert.match(await (await get(open, "/docs/quick-start.md")).text(), /^# Quick start/);
   const css = readdirSync("app/dist/docs/assets").find((f) => f.endsWith(".css"))!; assert.match((await get(open, `/docs/assets/${css}`)).headers.get("cache-control") ?? "", /immutable/);
   assert.match(readFileSync("app/dist/docs/sitemap.xml", "utf8"), /https:\/\/docs\.counter-part\.org\/quick-start\//);
+});
+test("someone who searches for the app finds the download, and small pictures and news keys are real files", { skip }, async () => {
+  const html = await (await get(open, "/download/")).text(), all = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!)["@graph"], app = all.find((x: any) => x["@type"] === "SoftwareApplication");
+  assert.equal(app.downloadUrl, "https://counter-part.org/download/"); assert.match(html, /<h1>Download Counterpart<\/h1>/);
+  const icon = new Uint8Array(await (await get(open, "/favicon.ico")).arrayBuffer()); assert.deepEqual([...icon.slice(0, 4)], [0, 0, 1, 0], "favicon.ico is a picture, not a page");
+  // A link to the Microsoft Store may only appear once the app is there.
+  assert.equal(/apps\.microsoft\.com/.test(html), Boolean(app.installUrl));
+  const key = readdirSync("app/dist").find((f) => /^[0-9a-f]{32}\.txt$/.test(f))!; assert.equal(await (await get(open, `/${key}`)).text(), key.slice(0, 32));
 });

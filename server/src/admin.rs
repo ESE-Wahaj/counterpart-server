@@ -104,9 +104,7 @@ fn like(q: Option<&String>) -> String { format!("%{}%", q.map(|s| s.trim().chars
 
 /// Taking over an account or a team is a big step, so it needs the password again, not only an open browser.
 async fn sure(app: &App, who: &Caller, j: &Value) -> Result<(), Fail> {
-    app.limit(format!("password {}", who.user), 8.0, 4.0)?;
-    let pass: String = sqlx::query_scalar("SELECT pass FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?;
-    if auth::right_password(j["password"].as_str().unwrap_or("").into(), Some(pass)).await { Ok(()) } else { fail(403, "That is not your password.") }
+    if auth::knows_password(app, &who.user, j["password"].as_str().unwrap_or("")).await? { Ok(()) } else { fail(403, "That is not your password. If you sign in with Google or GitHub, first set one with \"Forgot your password?\" on the sign-in page.") }
 }
 pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Path<(String, String)>, Json(j): Json<Value>) -> Out {
     if ["promote", "demote", "reset"].contains(&action.as_str()) { sure(&app, &who, &j).await?; }
@@ -132,7 +130,7 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
         "reset" => {
             let code = random(24);
             run!(&mut *tx, "INSERT INTO reset_links VALUES ($1, $2, $3)", sha(&code), &id, now() + 3_600_000);
-            out = json!({ "url": format!("{}/reset/{code}{}", app.set.share_url, app.set.share_mark) });
+            out = json!({ "url": crate::teams::link_to(&app.set, &format!("/reset/{code}")) });
         }
         "promote" => {
             if paused { return fail(409, "This account is paused."); }
