@@ -326,8 +326,8 @@ export class Workspace {
   }
 
   /** Shares this folder's work, but only once `check` passes on exactly the files being shared. */
-  publish(message: string, check: () => Promise<CheckOutcome>, extra: { request?: number; attempt?: string; allowDeletes?: boolean } = {}) { return this.#locked(() => this.#publish(message, check, extra)); }
-  async #publish(message: string, check: () => Promise<CheckOutcome>, { allowDeletes, ...extra }: { request?: number; attempt?: string; allowDeletes?: boolean }): Promise<PublishResult> {
+  publish(message: string, check: () => Promise<CheckOutcome>, extra: { request?: number; attempt?: string; allowDeletes?: boolean; auto?: boolean } = {}) { return this.#locked(() => this.#publish(message, check, extra)); }
+  async #publish(message: string, check: () => Promise<CheckOutcome>, { allowDeletes, ...extra }: { request?: number; attempt?: string; allowDeletes?: boolean; auto?: boolean }): Promise<PublishResult> {
     const why = this.guard();
     if (why) return { status: "blocked", detail: why };
     let inLine: NodeJS.Timeout | undefined;

@@ -28,7 +28,7 @@ export async function startMcp(root: string) {
   const local = loadLocal(root);
   const api = new Api(local), session = `mcp-${process.pid}`;
   const setup = await api.get<{ say: string; tools: { name: string; on: boolean }[] }>("mcp").catch(() => ({ say: "", tools: [] }));
-  const server = new McpServer({ name: "counterpart", version: "0.6.0" }, { instructions: setup.say ? `${INSTRUCTIONS}\n\nThe admins of this project add:\n${setup.say}` : INSTRUCTIONS });
+  const server = new McpServer({ name: "counterpart", version: JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version }, { instructions: setup.say ? `${INSTRUCTIONS}\n\nThe admins of this project add:\n${setup.say}` : INSTRUCTIONS });
   // The same switches as on the project's MCP page. Two tools here do what "search" does there.
   const off = new Set<string>(setup.tools.filter((t) => !t.on).flatMap((t) => (t.name === "search" ? ["find_in_project", "search_notes"] : [t.name])));
   const add = server.registerTool.bind(server); server.registerTool = ((name: string, ...rest: unknown[]) => { const t = (add as any)(name, ...rest); if (off.has(name)) t.disable(); return t; }) as typeof server.registerTool;
@@ -38,7 +38,11 @@ export async function startMcp(root: string) {
   };
   const names = async () => new Map((await api.get("brief")).members.map((m: any) => [m.id, m.name as string]));
 
-  const share = async (message: string) => { const config = trustedConfig(root, loadLocal(root)); return new Workspace(root, api).publish(message, () => checkBeforeSharing(root, api, config)); };
+  const share = async (message: string) => {
+    const config = trustedConfig(root, loadLocal(root)); let checked = "";
+    const r = await new Workspace(root, api).publish(message, async () => { const c = await checkBeforeSharing(root, api, config); checked = c.detail; return c; });
+    return r.status === "published" ? { shared_as_version: r.snapshot.id, message, checks: r.snapshot.checks, what_was_checked: checked.slice(0, 6000) } : r;
+  };
   const note = async (title: string) => { const n = (await api.get<any[]>("notes")).find((x) => x.title.toLowerCase() === title.trim().toLowerCase()); return n ? api.get(`notes/${n.number}`) : null; };
   process.on("exit", () => hold.end(root, session));
 
@@ -57,6 +61,7 @@ export async function startMcp(root: string) {
         requests: b.requests.map((r: any) => ({ id: r.id, title: r.title, state: r.state, from: who.get(r.requester), to: who.get(r.assignee) ?? "anyone" })),
         new_since_your_last_brief: news.filter((s) => s.author !== local.user).map((s) => ({ version: s.id, by: s.authorName, what: s.message, files: s.files })),
         questions_for_you: b.requests.filter((r: any) => r.state === "question" && r.requester === local.user).map((r: any) => ({ id: r.id, title: r.title, need_and_question: r.need })),
+        waiting_for_your_user: b.requests.filter((r: any) => r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))).map((r: any) => ({ id: r.id, title: r.title, what: "Only the user can approve it, in the app. Tell them.", open: `${local.server}/${local.org}/${local.slug}/requests/${r.id}` })),
         must_keep_working: b.promises.map((p: any) => ({ id: p.id, title: p.title, relied_on_by: who.get(p.requester), calls: p.contract.map((c: any) => `${c.method} ${c.path} -> ${c.expect.status}`) })),
         decisions: b.decisions.map((d: any) => ({ title: d.title, why: d.body, about: d.files, by: who.get(d.author) })),
         handoffs: b.handoffs.map((h: any) => ({ title: h.title, by: h.author, body: h.body })), other_notes: b.notes,
@@ -112,8 +117,12 @@ export async function startMcp(root: string) {
     return `Request #${r.id} sent to ${r.assignee ? (await names()).get(r.assignee) : "the whole team"}. ${r.state === "approved" ? "A standing rule approved it, so their AI builds it now. It" : "It waits for their approval, then"} arrives in this folder by itself once it works. Check with request_status.${a.example_calls?.length ? " Until then, `counterpart standin --port 4800 --to <the real API's address>` answers these calls as agreed, so the user can keep building." : ""}`;
   }));
 
-  server.registerTool("request_status", { description: "See one request, its history and test results.", inputSchema: { id: z.number().int() }, annotations: { readOnlyHint: true } },
-    ({ id }) => reply(async () => { const [r, who] = await Promise.all([api.get(`requests/${id}`), names()]); return { ...r, requester: who.get(r.requester), assignee: who.get(r.assignee) ?? "anyone", draft: r.draft ? { summary: r.draft.summary, risks: r.draft.risks } : undefined, events: r.events.map((e: any) => ({ at: new Date(e.at).toISOString(), by: who.get(e.actor), text: e.text })) }; }));
+  server.registerTool("request_status", { description: "See one request: who has to do something next, its history and test results. With wait_seconds it answers as soon as the state changes, so you need not ask again and again.", inputSchema: { id: z.number().int(), wait_seconds: z.number().int().min(0).max(50).optional() }, annotations: { readOnlyHint: true } },
+    ({ id, wait_seconds }) => reply(async () => {
+      let [r, who] = await Promise.all([api.get(`requests/${id}`), names()]); const before = r.state;
+      for (const end = Date.now() + (wait_seconds ?? 0) * 1000; r.waitingFor && r.state === before && Date.now() < end;) { await new Promise((d) => setTimeout(d, 2000)); r = await api.get(`requests/${id}`); }
+      return { id: r.id, title: r.title, state: r.state, waiting_for: r.waitingFor ?? undefined, from: who.get(r.requester), to: who.get(r.assignee) ?? "anyone", need: r.need, example_calls: r.contract, version: r.snapshot ?? undefined, files: r.files, pull_request: r.pullUrl ?? undefined, cost_usd: r.spent || undefined, draft: r.draft ? { summary: r.draft.summary, risks: r.draft.risks } : undefined, history: r.events.map((e: any) => ({ at: new Date(e.at).toISOString(), by: who.get(e.actor), text: e.text })) };
+    }));
 
   server.registerTool("answer_question", { description: "Answer a question a teammate's AI asked about your request. Only answer what the user has made clear; otherwise ask the user first.", inputSchema: { id: z.number().int(), answer: z.string() } },
     ({ id, answer }) => reply(async () => { const r = await api.post(`requests/${id}/answer`, { text: answer }); return r.state === "approved" ? "Answered. A standing rule lets the building go on now." : "Answered. The teammate approves again, because an answer can change what gets built."; }));
@@ -121,7 +130,8 @@ export async function startMcp(root: string) {
   server.registerTool("start_work", { description: "Say what you are about to change. Shows who else is working on the same or connected files, and holds sharing until finish_work.", inputSchema: { what: z.string().describe("One short sentence"), files: z.array(z.string()).optional().describe("Paths you expect to edit") } },
     ({ what, files }) => reply(async () => {
       hold.start(root, session);
-      const { overlaps } = await api.post<{ overlaps: any[] }>("intent", { what, files: files ?? [] });
+      const { overlaps, keep } = await api.post<{ overlaps: any[]; keep?: any[] }>("intent", { what, files: files ?? [] });
+      if (keep?.length) return { ...(overlaps.length ? { careful: "Teammates are working close to this. Tell the user, and keep your changes away from theirs where you can.", overlaps } : { others: "Nobody else is working on these files." }), must_keep_working: keep, next: "Teammates rely on these calls. finish_work tests them, and does not share a change that breaks one." };
       return overlaps.length ? { careful: "Teammates are working close to this. Tell the user, and keep your changes away from theirs where you can.", overlaps } : "Nobody else is working on these files. Call finish_work when you are done.";
     }));
 

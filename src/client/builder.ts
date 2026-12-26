@@ -98,7 +98,7 @@ ${(r.limits ?? []).map((l) => `- Work only inside these places: ${l.join(", ")}.
 - If the request leaves open something that would change what you build, and the code and decisions do not settle it, change nothing and end with one line starting with QUESTION: that asks for exactly what you need. Settle small matters yourself.
 - If it cannot be done properly, change nothing and explain why.
 ${problem ? `\nThis copy holds an earlier attempt that did not pass. Fix the cause, not the test:\n<failure>\n${problem.replaceAll("</failure", "<\\/failure")}\n</failure>\n` : ""}
-Finish with a short summary for ${from}: what you built, how to use it, and anything they need to know.
+Finish with a short summary for ${from}: what you built, how to use it, and anything they need to know. The results of the checks are shown next to it, so do not write about running or not running them.
 Then think of the next person or agent who works here. Did you choose between ways that were both reasonable, in something they must follow or could undo by mistake, such as a rule, a limit, a format or how an edge case is handled? Did you find something that is not obvious from the code? If so, end with one to three lines, each like this, and leave them out when there is nothing like that:
 REMEMBER: short title | what was chosen or found, and why, in one or two sentences | path/of/file.js, another/file.js
 Never repeat what the notes above already say.`;

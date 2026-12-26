@@ -11,6 +11,7 @@ const META: &str = "io.modelcontextprotocol";
 const GUIDE: &str = "This is the shared brain of one software project: its real code, decisions, notes, requests, promises and what is live in production.
 
 - Before you plan or change anything, call get_context with the task in plain words. It returns the decisions, code, earlier work and promises that touch it.
+- Before editing files, call start_work with what you will do. Always call finish_work when done.
 - Use search to find things and fetch to open what it finds. read_file reads the real shared code.
 - must_keep_working lists calls that teammates rely on. Never plan a change that breaks one.
 - A note with files_changed_since may be out of date. Check those files before you rely on it.
@@ -24,7 +25,7 @@ fn tools() -> Vec<(&'static str, &'static str, bool, &'static str, Value, Vec<&'
     let calls = json!({ "type": "array", "description": "For HTTP needs: the exact calls that must work, and what must come back. They become the test, and are kept working from then on. Include an error case.", "items": { "type": "object", "required": ["name", "method", "path", "expect"], "properties": { "name": { "type": "string" }, "method": { "type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] }, "path": { "type": "string" }, "headers": { "type": "object", "additionalProperties": { "type": "string" } }, "body": {}, "expect": { "type": "object", "required": ["status"], "properties": { "status": { "type": "integer" }, "json": { "description": "Example answer. Use \"<string>\", \"<number>\", \"<boolean>\", \"<array>\", \"<object>\" or \"<any>\" where the value varies." } } } } } });
     vec![
         ("project_brief", "requests", true, "What this project is and what is happening in it now: people, open requests, decisions, routes, and calls that must keep working.", json!({}), vec![]),
-        ("get_context", "requests", true, "Everything worth knowing before one task: the decisions, notes, code, earlier requests, promises and production errors that touch it. Call this first.", json!({ "task": t("What you are about to do, in plain words"), "files": { "type": "array", "items": { "type": "string" }, "description": "Files you expect to change, if you know them" } }), vec!["task"]),
+        ("get_context", "requests", true, "Everything worth knowing before one task: the decisions, notes, code, earlier requests, promises and production errors that touch it. Call this before you plan a change.", json!({ "task": t("What you are about to do, in plain words"), "files": { "type": "array", "items": { "type": "string" }, "description": "Files you expect to change, if you know them" } }), vec!["task"]),
         ("search", "code:read", true, "Find files, code, notes and requests by words or meaning.", json!({ "query": t("What to look for") }), vec!["query"]),
         ("fetch", "requests", true, "Open one thing that search found, by its id.", json!({ "id": t("An id from search, such as f:src/app.ts, n:4 or r:12") }), vec!["id"]),
         ("list_files", "code:read", true, "List the project's files, or those in one folder.", json!({ "folder": t("Leave out for everything") }), vec![]),
@@ -40,8 +41,10 @@ fn tools() -> Vec<(&'static str, &'static str, bool, &'static str, Value, Vec<&'
         ("save_chat", "notes", false, "Keep the important part of this conversation, for agents whose conversations are not collected by themselves. Leave out passwords, keys and private details. Only the user sees it until they share it.", json!({ "title": t("What it was about"), "text": t("What was asked, what was decided and why, what was tried and did not work"), "files": { "type": "array", "items": { "type": "string" }, "description": "Files you changed" } }), vec!["title", "text"]),
         ("goal_status", "requests", true, "See a goal: its plan, and how far each part is.", json!({ "id": { "type": "integer" } }), vec!["id"]),
         ("ask_teammate", "requests", false, "Ask a teammate to have something built on their side. Search first: it may exist already.", json!({ "title": t("Short name"), "need": t("What you need, why, and how it should behave, including errors"), "to": t("Teammate's name. Leave out to let anyone take it."), "example_calls": calls }), vec!["title", "need"]),
-        ("request_status", "requests", true, "See one request or command: its state, history, test results and pull request.", json!({ "id": { "type": "integer" } }), vec!["id"]),
+        ("request_status", "requests", true, "See one request or command: its state, who has to do something next, history, test results and pull request. With wait_seconds it answers as soon as the state changes, so you need not ask again and again.", json!({ "id": { "type": "integer" }, "wait_seconds": { "type": "integer", "minimum": 0, "maximum": 50 } }), vec!["id"]),
         ("answer_question", "requests", false, "Answer a question the building agent asked about this user's request. Ask the user first unless they already made it clear.", json!({ "id": { "type": "integer" }, "answer": t("The answer") }), vec!["id", "answer"]),
+        ("start_work", "requests", false, "Say what you are about to change. Teammates see it, and you hear who is already there and which calls must keep working. Versions shared meanwhile carry these words.", json!({ "what": t("One short sentence"), "files": { "type": "array", "items": { "type": "string" }, "description": "Paths you expect to edit" } }), vec!["what"]),
+        ("finish_work", "requests", false, "Say that a piece of work is finished. Answers with the versions it became. Sharing itself is done by counterpart start in the user's folder.", json!({ "message": t("What changed and why, in one line") }), vec!["message"]),
         ("production_status", "production", true, "Which version is live where, recent deployments, and open errors from the running app.", json!({}), vec![]),
     ]
 }
@@ -274,11 +277,30 @@ async fn call(app: &App, who: Caller, p: &str, name: &str, a: &Value) -> Result<
             let command = name == "give_command";
             let to = if command { match one!(&app.db, "SELECT to_jsonb(user_id) FROM agents WHERE project_id = $1", p) { Some(v) => v, None => return fail(409, format!("This project has no server agent yet. An admin adds it here: {base}/agent")) } } else { a["to"].clone() };
             let r = requests::ask(st(), who, at(), Json(json!({ "title": s("title"), "need": if command { s("task") } else { s("need") }, "to": to, "contract": a["example_calls"] }))).await?.0;
-            json!({ "id": r["id"], "state": r["state"], "url": format!("{base}/requests/{}", r["id"]), "next": if r["state"] == "approved" { "A standing rule of this project approved it, so it is being built now. A person still reads anything risky before it runs. Check later with request_status." } else { "It waits for a person to approve it at this address. Give the user the link. Check later with request_status." } })
+            json!({ "id": r["id"], "state": r["state"], "url": format!("{base}/requests/{}", r["id"]), "next": if r["state"] == "approved" { "A standing rule of this project approved it, so it is being built now. A person still reads anything risky before it runs. It is shared by itself once the checks pass on both sides. Follow it with request_status." } else { "It waits for a person to approve it at this address. Give the user the link. After that it is built, checked and shared by itself. Follow it with request_status." } })
         }
         "plan_goal" => { let r = goals::create(st(), who, at(), Json(json!({ "title": s("title"), "need": s("goal") }))).await?.0; json!({ "id": r["id"], "state": r["state"], "url": format!("{base}/goals/{}", r["id"]), "next": if r["state"] == "planning" { "It is being planned now. A person approves the plan at this address. Give the user the link." } else { "A person allows the planning, and later the plan, at this address. Give the user the link." } }) }
         "goal_status" => { let g = goals::show(st(), who, Path((p.into(), a["id"].as_i64().unwrap_or(0) as i32))).await?.0; json!({ "id": g["id"], "title": g["title"], "state": g["state"], "plan": g["plan"]["summary"], "questions": g["plan"]["questions"], "problem": g["detail"], "parts": g["parts"].as_array().into_iter().flatten().map(|r| json!({ "request": r["id"], "title": r["title"], "state": r["state"], "waits_for": r["after"], "pull_request": r["pullUrl"] })).collect::<Vec<_>>() }) }
-        "request_status" => status(app, who, p, a["id"].as_i64().unwrap_or(0) as i32).await?,
+        "request_status" => {
+            let (n, end) = (a["id"].as_i64().unwrap_or(0) as i32, std::time::Instant::now() + std::time::Duration::from_secs(a["wait_seconds"].as_u64().unwrap_or(0).min(50)));
+            let first = status(app, who.clone(), p, n).await?;
+            let state = || sqlx::query_scalar::<_, String>("SELECT state FROM requests WHERE project_id = $1 AND number = $2").bind(p).bind(n).fetch_optional(&app.db);
+            loop {
+                if first["waiting_for"].is_null() || std::time::Instant::now() >= end { break first; }
+                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+                if state().await?.as_deref() != first["state"].as_str() { break status(app, who, p, n).await?; }
+            }
+        }
+        "start_work" => {
+            let r = code::intent(st(), who, at(), Json(json!({ "what": s("what"), "files": a["files"] }))).await?.0;
+            let near = r["overlaps"].as_array().is_some_and(|o| !o.is_empty());
+            json!({ "teammates_close_to_this": r["overlaps"], "must_keep_working": r["keep"], "next": if near { "Teammates are working close to this. Tell the user, and keep your changes away from theirs where you can. Call finish_work when you are done." } else { "Nobody else is working on these files. Call finish_work when you are done." } })
+        }
+        "finish_work" => {
+            let v = code::finished(app, &who, p, &text(a, "message", 300)).await?;
+            let next = if v.is_empty() { "Nothing has been shared since start_work. If files were changed, counterpart start has to run in the user's folder. It shares them once the checks pass." } else { "Shared with the team." };
+            json!({ "versions": v, "next": next })
+        }
         "answer_question" => { let r = requests::act(st(), who, Path((p.into(), a["id"].as_i64().unwrap_or(0) as i32, "answer".into())), Json(json!({ "text": s("answer") }))).await?; json!(if r.0["state"] == "approved" { "Answered. A standing rule lets the building go on now." } else { "Answered. A person approves it again, because an answer can change what gets built." }) }
         "production_status" => ops::production(st(), who, at()).await?.0,
         _ => return fail(404, "Unknown tool."),
@@ -293,7 +315,7 @@ async fn status(app: &App, who: Caller, p: &str, n: i32) -> Result<Value, Fail> 
     let r = requests::show(State(app.clone()), who, Path((p.into(), n))).await?.0;
     let names: HashMap<String, String> = sqlx::query_as::<_, (String, String)>("SELECT u.id, u.name FROM users u WHERE u.id IN (SELECT actor FROM request_events WHERE project_id = $1 AND request = $2 UNION SELECT requester FROM requests WHERE project_id = $1 AND number = $2 UNION SELECT assignee FROM requests WHERE project_id = $1 AND number = $2)").bind(p).bind(n).fetch_all(&app.db).await?.into_iter().collect();
     let of = |v: &Value| v.as_str().and_then(|i| names.get(i)).cloned();
-    Ok(json!({ "id": n, "title": r["title"], "state": r["state"], "need": r["need"], "from": of(&r["requester"]), "to": of(&r["assignee"]), "version": r["snapshot"], "pull_request": r["pullUrl"], "files": r["files"], "summary": r["draft"]["summary"], "must_be_read_first": r["draft"]["risks"], "history": r["events"].as_array().into_iter().flatten().map(|e| json!({ "by": of(&e["actor"]), "text": e["text"] })).collect::<Vec<_>>() }))
+    Ok(json!({ "id": n, "title": r["title"], "state": r["state"], "waiting_for": r["waitingFor"], "need": r["need"], "from": of(&r["requester"]), "to": of(&r["assignee"]), "version": r["snapshot"], "pull_request": r["pullUrl"], "files": r["files"], "summary": r["draft"]["summary"], "must_be_read_first": r["draft"]["risks"], "history": r["events"].as_array().into_iter().flatten().map(|e| json!({ "at": e["when"], "by": of(&e["actor"]), "text": e["text"] })).collect::<Vec<_>>() }))
 }
 async fn file(app: &App, who: Caller, p: &str, path: &str, from: Option<u64>, to: Option<u64>) -> Result<Value, Fail> {
     let f = code::file(State(app.clone()), who, Path(p.into()), Query(HashMap::from([("path".into(), path.to_string())]))).await?.0;

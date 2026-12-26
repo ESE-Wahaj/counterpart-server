@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
-const { version, web } = JSON.parse(readFileSync("package.json", "utf8")), url = `https://github.com/ESE-Wahaj/counterpart-server/releases/download/v${version}/web.tar.gz`;
+const { version, web } = JSON.parse(readFileSync("package.json", "utf8")), url = `https://github.com/ESE-Wahaj/counterpart-server/releases/download/web/web-${web.slice(0, 16)}.tar.gz`;
 const file = process.argv[2] ? readFileSync(process.argv[2]) : Buffer.from(await fetch(url).then((r) => { if (!r.ok) throw new Error(`${url} answered ${r.status}`); return r.arrayBuffer(); }));
 const sum = createHash("sha256").update(file).digest("hex");
 if (sum !== web) { console.error(`The web interface is not the one this version expects.\nExpected ${web}\nGot      ${sum}`); process.exit(1); }

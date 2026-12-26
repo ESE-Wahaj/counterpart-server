@@ -27,9 +27,11 @@ No tool can approve a request, change a rule, manage people or read a secret.
 | `ask_teammate` | `requests` | Asks a teammate's side to build something |
 | `request_status` | `requests` | One request, its history and test results |
 | `answer_question` | `requests` | Answers a question about your request |
+| `start_work` | `requests` | Says what will change, shows who is close, and which calls must keep working |
+| `finish_work` | `requests` | Says it is done, and names the versions that came out of it |
 | `production_status` | `production` | What is live, and open errors |
 
-`write_note`, `give_command`, `plan_goal`, `ask_teammate` and `answer_question` change something. All others only read.
+`write_note`, `give_command`, `plan_goal`, `ask_teammate`, `answer_question`, `save_chat`, `start_work` and `finish_work` change something. All others only read.
 
 ## In a linked folder
 
