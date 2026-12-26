@@ -1,5 +1,7 @@
 # Caddy gets and renews the HTTPS certificate by itself.
 {$DOMAIN} {
+	# More rules for this name, if there are any. See deploy/names/README.md.
+	import /etc/caddy/names/*.rules
 	reverse_proxy {
 		# Finds every copy of the server, also after scaling up or down.
 		dynamic a {
@@ -13,3 +15,5 @@
 		flush_interval -1
 	}
 }
+# More names that lead to this server, such as www or an address used before. See deploy/names/README.md.
+import /etc/caddy/names/*.caddy

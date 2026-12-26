@@ -12,14 +12,15 @@ npm install -g https://your-server/counterpart.tgz
 
 | Command | Does |
 |---|---|
+| `counterpart setup https://your-server/team/project` | Everything in one go: signs in, connects this folder and every AI agent on this computer, shows the project's commands, starts. Safe to run again |
 | `counterpart login https://your-server` | Signs in on this computer, confirmed in your browser |
 | `counterpart logout` | Signs out on this computer. Linked folders keep working |
 | `counterpart link team/project` | Connects this folder to a project. Without a name, it lets you choose |
 | `counterpart start` | Keeps this folder in step, and handles requests. Stop it with Ctrl C |
 | `counterpart open` | Opens the project in your browser |
 | `counterpart agents` | Shows which AI agents are installed and connected |
-| `counterpart agents connect cursor` | Connects one: `claude`, `codex`, `gemini`, `opencode`, `cursor`, `vscode` |
-| `counterpart agents use codex` | Chooses who builds for teammates: `claude`, `codex`, `gemini`, `opencode` |
+| `counterpart agents connect cursor` | Connects one: `claude`, `codex`, `gemini`, `opencode`, `grok`, `kimi`, `devin`, `cursor`, `antigravity`, `vscode` |
+| `counterpart agents use codex` | Chooses who builds for teammates: `claude`, `codex`, `gemini`, `opencode`, `grok`, `kimi`, `devin` |
 
 | Option | For | Does |
 |---|---|---|

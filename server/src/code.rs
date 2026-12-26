@@ -11,7 +11,7 @@ const MAX_CODE: usize = 1_000_000;
 /// The same rule as the client's src/shared/paths.ts. The cases in shared/paths.json keep them equal.
 pub fn shareable(path: &str) -> bool {
     static BAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[\\:*?"<>|\x00-\x1f]"#).unwrap());
-    static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\.git|git~.*|\.hg|\.svn|\.counterpart|\.claude|\.codex|\.gemini|node_modules|\.ds_store|thumbs\.db|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$").unwrap());
+    static PART: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\.git|git~.*|\.hg|\.svn|\.counterpart|\.claude|\.codex|\.gemini|\.grok|\.kimi|\.kimi-code|\.devin|node_modules|\.ds_store|thumbs\.db|(con|prn|aux|nul|com\d|lpt\d)(\..*)?)$").unwrap());
     static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\.env(\..+)?|\.envrc|\.mcp\.json|mcp(_config)?\.json|opencode\.jsonc?|\.npmrc|\.netrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)(\..*)?|.*\.(pem|key|p12|pfx|jks|keystore))$").unwrap());
     if path.is_empty() || path.encode_utf16().count() > 400 || BAD.is_match(path) { return false; }
     let low = path.to_lowercase();

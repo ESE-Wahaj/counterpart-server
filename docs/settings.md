@@ -13,6 +13,7 @@ With Docker, set the ones marked **.env** in the file `.env`. `docker-compose.ym
 | `LISTEN` | `127.0.0.1:4747` | Where to accept connections |
 | `WEB_DIR` | `../app/dist` | The built web app |
 | `OPEN_SIGNUP` **.env** | `0` | `1` lets anyone create an account. `0` needs an invitation |
+| `WEBSITE_FIRST` **.env** | `0` | `1` shows the website on the first page to everyone, also when they are signed in, and lets search engines in. For a public service. The app is always at `/home` |
 | `PROJECT_STORAGE_MB` **.env** | `2048` | Largest stored size of one project |
 | `MAX_PROJECTS` **.env** | `0` | Most projects one person may create. `0` means no limit |
 | `SERVER_STORAGE_MB` **.env** | `0` | Largest size of the whole database. `0` means no limit |

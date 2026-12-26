@@ -12,10 +12,13 @@ For the exact lines for each agent, see [Set up each agent](agent-setup.md). For
 | Codex | Yes | Yes | A real small build on Windows, with its own command |
 | Gemini CLI | Yes | Yes | A real small build on Windows, with its own command |
 | OpenCode | Yes | Yes | It starts, but the AI provider set up on our computer never answered, so no finished build |
+| Grok Build | Yes | Yes | With a stand-in that is started the same way. The lines follow its documentation |
+| Kimi Code | Yes | Yes | The same. The older Kimi 1.39 accepted our limits, but had no AI account to build with |
+| Devin | Yes | Yes, its command line | With a stand-in that is started the same way. The lines follow its documentation |
 | Cursor | Yes | No | The settings file only |
 | VS Code Copilot | Yes | No | The settings file only |
 | Windsurf | Yes, by address | No | Not yet |
-| Antigravity | Yes, by address | No | Not yet |
+| Antigravity | Yes | No, see below | The settings file only |
 | Claude and ChatGPT apps | Yes, by address | No | Not yet |
 | Anything else | If it supports MCP | If it has a command line | Tested with a stand-in agent |
 
@@ -33,6 +36,7 @@ You can use both at once.
 
 | Tested by address | How |
 |---|---|
+| Kimi, version 1.39 | Really connected with a token: it found all 22 tools. The older program, not the newer Kimi Code |
 | Claude Code | Really used: it found the decision, file and production error that mattered for a task, then asked for a fix |
 | The official MCP library | Every tool, and the whole sign-in |
 | All others | Not yet. The lines follow their documentation |
@@ -55,7 +59,7 @@ Only an admin of the project can change the tools and the text. A tool that is o
 
 ## Choose who builds for your teammates
 
-The builder is the first installed one of Claude Code, Codex, Gemini CLI and OpenCode. Choose another in your linked folder:
+The builder is the first installed one of Claude Code, Codex, Gemini CLI, OpenCode, Grok Build, Kimi Code and Devin. Choose another in your linked folder:
 
 ```
 counterpart agents
@@ -64,7 +68,9 @@ counterpart agents use codex
 
 The first line shows what is installed and connected, and which one builds. For the server agent, choose on its page in the web app.
 
-The builder gets a clean copy of the project, and may only read and change files there. It gets no Counterpart sign-in. Claude Code gets no terminal and no web access. Codex works in its own sandbox.
+The builder gets a clean copy of the project, and may only read and change files there. It gets no Counterpart sign-in. Claude Code gets no terminal and no web access. Codex works in its own sandbox. Grok Build and Kimi Code are started without their tools for commands and the web. Devin may change files, but a command would need a yes that nobody can give.
+
+**Why Antigravity does not build.** Google's terms forbid other software to access the service, and name the suspension of the account as a consequence. Whether starting its own command line counts is not officially answered. So Counterpart gives Antigravity its tools, which is a feature of Antigravity, but never starts it by itself.
 
 ## Another builder
 

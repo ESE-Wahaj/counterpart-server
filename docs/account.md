@@ -6,7 +6,7 @@ One account can be in many teams. You see a project only if you were added to it
 
 | The server | How you get in |
 |---|---|
-| Is open | Press **Create an account** on the sign-in page. You get a space of your own. Nobody sees it until you invite them |
+| Is open, such as [counter-part.org](https://counter-part.org/signup) | Press **Create an account** on the sign-in page. You get a space of your own. Nobody sees it until you invite them |
 | Needs an invitation | Open the link a teammate sent you, and make the account there |
 | Is brand new | The first account made on it becomes the admin of the server |
 

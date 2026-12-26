@@ -49,7 +49,7 @@ Counterpart leaves these out by itself, on your computer and again on the server
 
 - `.env`, `.env.local` and the like. `.env.example` and `.env.sample` are shared.
 - `.git`, `node_modules`, `.npmrc`, `.netrc`, private keys such as `id_rsa`, `*.pem` and `*.key`.
-- The settings of agents: `.claude`, `.codex`, `.gemini`, `.mcp.json`, `mcp.json`, `opencode.json`.
+- The settings of agents: `.claude`, `.codex`, `.gemini`, `.grok`, `.kimi`, `.kimi-code`, `.devin`, `.mcp.json`, `mcp.json`, `opencode.json`.
 - Everything your `.gitignore` names.
 
 A file that seems to contain a real key (AWS, GitHub, Stripe, OpenAI, Anthropic and others) is refused, with the name of the file.

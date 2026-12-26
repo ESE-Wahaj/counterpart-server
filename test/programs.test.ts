@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,4 +30,30 @@ test("the server agent as the program people start, with its keys out of reach o
   assert.equal(done.state, "accepted", JSON.stringify(done.events)); assert.ok(seen.length > 0, "the check never ran");
   const keys = seen.join("\n"); assert.match(keys, /^keys:/); assert.ok(!/ANTHROPIC_API_KEY|RUNNER_KEYS/.test(keys), keys); assert.ok(!out.includes(token));
   await ali.browser.post("agent/key"); await until("the old key to end", () => /disconnected|no longer|token|sign in/i.test(out.split("\n").slice(-4).join()) || p.exitCode !== null, 45_000);
+});
+
+test("one line signs in, connects the folder and its agents, asks about the commands, and starts", async (c) => {
+  const w = await world({}), ali = await w.person("Ali", "all"), dir = mkdtempSync(join(tmpdir(), "counterpart-setup-")), running: ReturnType<typeof spawn>[] = [];
+  c.after(async () => { for (const p of running) if (p.exitCode === null) { const gone = new Promise((r) => p.once("exit", r)); p.kill(); await gone; } await w.end(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); });
+  write(ali.root, { "server.js": SERVER, "counterpart.json": CONFIG }); await ali.ws.publish("Start", pass);
+  const at = `${w.url}/${w.org}/shop`;
+  /** Runs it in a folder, and says yes in the browser when it asks for a sign-in. */
+  const setup = async (folder: string, address: string, home = "home") => {
+    const cwd = join(dir, folder); mkdirSync(join(cwd, ".cursor"), { recursive: true });
+    const p = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", cli, "setup", address, "--no-open"], { cwd, env: { ...process.env, COUNTERPART_HOME: join(dir, home) }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] }); running.push(p);
+    let out = "", said = false; const hear = (d: Buffer) => { out += d; const code = /shows this code: (\S+)/.exec(out)?.[1]; if (code && !said) { said = true; void ali.browser.post(`/device/${code}`, { allow: true }); } }; p.stdout!.on("data", hear); p.stderr!.on("data", hear);
+    await until("setup", () => p.exitCode !== null || /Watching/.test(out), 60_000).catch((e) => { throw new Error(`${e.message}\n${out}`); });
+    return { out, cwd, asked: said };
+  };
+  const one = await setup("one", `${at}/map`);
+  assert.equal(one.asked, true); assert.match(one.out, /Connected to Shop as Ali\..*Agents: .*Cursor/); assert.match(one.out, /Received 2 files/); assert.match(one.out, /these commands of the project will run/); assert.match(one.out, /counterpart trust/);
+  assert.ok(!/Watching/.test(one.out), "nobody was there to allow the commands, so nothing runs"); assert.match(readFileSync(join(one.cwd, ".cursor", "mcp.json"), "utf8"), /counterpart/); assert.ok(existsSync(join(one.cwd, "server.js")));
+  // Once more: nothing is asked twice, and nothing is connected twice.
+  spawnSync(process.execPath, [cli, "trust"], { cwd: one.cwd, env: { ...process.env, COUNTERPART_HOME: join(dir, "home") } });
+  const again = await setup("one", at); assert.equal(again.asked, false); assert.match(again.out, /Ready\./); assert.match(again.out, /Watching/); assert.ok(!/Received/.test(again.out));
+  // A project without any code yet: this folder becomes version 1.
+  await ali.browser.post(`/orgs/${w.org}/projects`, { name: "Fresh", area: "all" });
+  const fresh = await setup("fresh", `${w.url}/${w.org}/fresh`); assert.equal(fresh.asked, false); assert.match(fresh.out, /your files become version 1/); assert.match(fresh.out, /Watching/);
+  assert.match((await setup("one", `${w.url}/${w.org}/fresh`)).out, /This folder belongs to .*shop/);
+  for (const bad of ["shop", w.url, "ftp://x/a/b"]) assert.match((await setup("bad", bad)).out, /Give the address of your project/);
 });

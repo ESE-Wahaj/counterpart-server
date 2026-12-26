@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use std::{collections::HashMap, sync::{Arc, Mutex, RwLock}, time::Instant};
 use tokio::sync::broadcast;
 
-pub struct Settings { pub public_url: String, pub share_url: String, pub share_mark: String, pub open_signup: bool, pub trust_proxy: bool, pub project_bytes: i64, pub server_bytes: i64, pub projects_each: i64, pub secure: bool, pub sells: bool, pub key: Option<[u8; 32]>, pub github_api: String, pub github_web: String, pub origins: Vec<String>, pub client_documents: bool }
+pub struct Settings { pub public_url: String, pub share_url: String, pub share_mark: String, pub open_signup: bool, pub website_first: bool, pub trust_proxy: bool, pub project_bytes: i64, pub server_bytes: i64, pub projects_each: i64, pub secure: bool, pub sells: bool, pub key: Option<[u8; 32]>, pub github_api: String, pub github_web: String, pub origins: Vec<String>, pub client_documents: bool }
 
 /// Settings an admin can turn while the server runs. Every server behind one address follows within moments.
 #[derive(Clone)]

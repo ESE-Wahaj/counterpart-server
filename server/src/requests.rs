@@ -381,6 +381,10 @@ pub async fn insights(State(app): St, who: Caller, Path(p): Path<String>) -> Out
           'typicalAskToWorking', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"askToWorking\"), 'typicalApprovalToWorking', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"approvalToWorking\"), 'typicalWaitForApproval', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"waitedForApproval\"),
           'stoppedByPromises', (SELECT count(*) FROM catches WHERE project_id = $1 AND kind = 'promise'), 'stoppedByChecks', (SELECT count(*) FROM catches WHERE project_id = $1 AND kind = 'check'), 'versions', (SELECT coalesce(head, 0) FROM projects WHERE id = $1),
           'spent', (SELECT coalesce(sum(spent), 0) FROM requests WHERE project_id = $1) + (SELECT coalesce(sum(spent), 0) FROM goals WHERE project_id = $1), 'daily', (SELECT coalesce(jsonb_agg(jsonb_build_object('day', d, 'versions', n) ORDER BY d), '[]') FROM (SELECT at / 86400000 d, count(*) n FROM versions WHERE project_id = $1 AND at > now_ms() - 30 * 86400000::bigint GROUP BY 1) y),
+          'costs', (SELECT coalesce(jsonb_agg(to_jsonb(y) ORDER BY month DESC, cost DESC, who), '[]') FROM (
+            SELECT to_char(to_timestamp(c.at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM') AS month, u.name AS who, u.robot, count(*) FILTER (WHERE c.plan IS FALSE) built, count(*) FILTER (WHERE c.plan) planned, count(*) FILTER (WHERE c.spent = 0) unknown, sum(c.spent)::float8 cost FROM (
+              SELECT q.created at, q.assignee who, q.spent, false plan FROM requests q WHERE q.project_id = $1 AND EXISTS (SELECT 1 FROM request_events v WHERE v.project_id = $1 AND v.request = q.number AND v.kind = 'started')
+              UNION ALL SELECT g.created, a.user_id, g.spent, true FROM goals g JOIN agents a ON a.project_id = g.project_id WHERE g.project_id = $1 AND g.spent > 0) c JOIN users u ON u.id = c.who WHERE c.at > now_ms() - 366 * 86400000::bigint GROUP BY 1, 2, 3, u.id) y),
           'requests', coalesce(jsonb_agg(to_jsonb(r)), '[]')) FROM r", &p);
     Ok(Json(v.unwrap_or_default()))
 }

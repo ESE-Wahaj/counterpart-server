@@ -16,6 +16,7 @@ services:
       DATABASE_URL: postgres://counterpart:${DATABASE_PASSWORD}@database:5432/counterpart
       PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env}
       OPEN_SIGNUP: ${OPEN_SIGNUP:-0}
+      WEBSITE_FIRST: ${WEBSITE_FIRST:-0}
       PROJECT_STORAGE_MB: ${PROJECT_STORAGE_MB:-2048}
       MAX_PROJECTS: ${MAX_PROJECTS:-0}
       SERVER_STORAGE_MB: ${SERVER_STORAGE_MB:-0}
@@ -29,7 +30,7 @@ services:
     image: caddy:2
     environment: { DOMAIN: "${DOMAIN}" }
     ports: ["80:80", "443:443", "443:443/udp"]
-    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "./deploy/names:/etc/caddy/names:ro", "certificates:/data"]
     depends_on: { server: { condition: service_healthy } }
     restart: unless-stopped
   # The server agent. Start it with: docker compose --profile agent up -d --build

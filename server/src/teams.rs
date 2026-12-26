@@ -22,7 +22,7 @@ pub async fn create_org(State(app): St, who: Caller, Json(j): Json<Value>) -> Ou
     Ok(Json(json!({ "id": id, "slug": s })))
 }
 /// The app's own addresses. An organisation with one of these names could never be opened.
-const KEPT: [&str; 30] = ["download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
+const KEPT: [&str; 41] = ["home", "start", "compare", "security", "blog", "changelog", "app", "sitemap", "robots", "contact", "help", "download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
 pub async fn new_org(tx: &mut sqlx::PgConnection, user: &str, name: &str, want: &str) -> Result<(String, String), Fail> {
     let id = new_id();
     let mut s = if KEPT.contains(&want) || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_names WHERE slug = $1)").bind(want).fetch_one(&mut *tx).await? { format!("{want}-{}", &new_id()[..4]) } else { want.to_string() };

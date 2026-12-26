@@ -1,13 +1,13 @@
 //! Counterpart server. Holds no state of its own beyond caches, so any number can run behind one address.
 mod admin; mod analyze; mod auth; mod chats; mod code; mod base; mod github; mod goals; mod graph; mod licences; mod mcp; mod notes; mod oauth; mod ops; mod requests; mod rules; #[cfg(feature = "sell")] mod sell; mod teams; mod vault;
 use crate::base::*;
-use axum::{Json, Router, extract::{ConnectInfo, DefaultBodyLimit, Path, State}, http::{HeaderName, HeaderValue, StatusCode, header}, response::{IntoResponse, Sse, sse::{Event, KeepAlive}}, routing::{any, delete, get, post, put}};
+use axum::{Json, Router, extract::{ConnectInfo, DefaultBodyLimit, Path, State}, http::{HeaderName, HeaderValue, StatusCode, header}, response::{IntoResponse, Redirect, Response, Sse, sse::{Event, KeepAlive}}, routing::{any, delete, get, post, put}};
 use futures_util::{Stream, StreamExt};
 use serde_json::{Value, json};
 use sqlx::postgres::{PgListener, PgPoolOptions};
 use std::{convert::Infallible, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::broadcast;
-use tower_http::{compression::CompressionLayer, services::{ServeDir, ServeFile}, set_header::SetResponseHeaderLayer};
+use tower_http::{compression::CompressionLayer, services::ServeDir, set_header::SetResponseHeaderLayer};
 
 /// Live updates for one project. Carries only what changed, never content.
 async fn events(State(app): St, who: Caller, Path(p): Path<String>) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Fail> {
@@ -70,15 +70,35 @@ async fn health(State(app): St) -> impl IntoResponse {
     match sqlx::query("SELECT 1").execute(&app.db).await { Ok(_) => (StatusCode::OK, "ok"), Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unavailable") }
 }
 /// The first page: the website for a visitor, the app for someone who is signed in or is setting the server up.
+/// With WEBSITE_FIRST=1, as on counter-part.org, it is the website for everyone, and the app is at /home.
 async fn front(State(app): St, h: axum::http::HeaderMap, web: PathBuf) -> impl IntoResponse {
     let ready = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await.unwrap_or(true);
-    let site = if cookie(&h, cookie_name(app.set.secure)).is_none() && ready { tokio::fs::read(web.join("about/index.html")).await.ok() } else { None };
+    let site = if ready && (app.set.website_first || cookie(&h, cookie_name(app.set.secure)).is_none()) { tokio::fs::read(web.join("about/index.html")).await.ok() } else { None };
     let page = match site { Some(p) => p, None => tokio::fs::read(web.join("index.html")).await.unwrap_or_default() };
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-cache"), (header::VARY, "cookie")], page)
 }
-async fn about(State(app): St) -> Out {
+/// Only the public website belongs in search engines. A team's own server never does.
+async fn robots(State(app): St) -> impl IntoResponse {
+    if app.set.website_first { format!("User-agent: *\nDisallow: /api/\nDisallow: /mcp\nDisallow: /oauth/\n\nSitemap: {}/sitemap.xml\n", app.set.public_url) } else { "User-agent: *\nDisallow: /\n".into() }
+}
+/// An address that is not a file: a "not found" page in the documentation, the app everywhere else.
+async fn other(uri: axum::http::Uri, web: PathBuf) -> Response {
+    let docs = uri.path().starts_with("/docs/");
+    let page = tokio::fs::read(web.join(if docs { "docs/404.html" } else { "index.html" })).await.unwrap_or_default();
+    (if docs { StatusCode::NOT_FOUND } else { StatusCode::OK }, [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], page).into_response()
+}
+/// Files with their content's fingerprint in the name never change, so browsers may keep them.
+async fn keep(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let fixed = ["/about/assets/", "/docs/assets/"].iter().any(|p| req.uri().path().starts_with(p));
+    let mut r = next.run(req).await;
+    if fixed && r.status().is_success() && !r.headers().contains_key(header::CACHE_CONTROL) { r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable")); }
+    r
+}
+async fn about(State(app): St, h: axum::http::HeaderMap) -> Out {
     let empty: bool = !sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await?;
-    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty })))
+    // An old cookie that no longer opens anything must not hide the way to sign up.
+    let inside = match cookie(&h, cookie_name(app.set.secure)) { Some(c) => sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM sessions WHERE hash = $1 AND expires > now_ms())").bind(sha(&c)).fetch_one(&app.db).await?, None => false };
+    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty, "signedIn": inside })))
 }
 
 fn router(app: App, web: PathBuf) -> Router {
@@ -112,13 +132,17 @@ fn router(app: App, web: PathBuf) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
         .layer(DefaultBodyLimit::max(12_000_000));
     let fixed = |n: &'static str, v: &'static str| SetResponseHeaderLayer::overriding(HeaderName::from_static(n), HeaderValue::from_static(v));
-    let mut r = Router::new().nest("/api", api).route("/health", get(health)).route("/mcp", any(mcp::handle)).route("/mcp/{org}/{project}", any(mcp::handle))
+    // On the public website the first page has one address.
+    let mut r = if app.set.website_first { Router::new().route("/about", get(|| async { Redirect::permanent("/") })).route("/about/", get(|| async { Redirect::permanent("/") })) } else { Router::new() };
+    r = r.nest("/api", api).route("/health", get(health)).route("/mcp", any(mcp::handle)).route("/mcp/{org}/{project}", any(mcp::handle))
         .route("/github/webhook", post(github::webhook).layer(DefaultBodyLimit::max(26_000_000))).route("/github/made", get(github::made)).route("/github/back", get(github::returned))
         .route("/.well-known/oauth-protected-resource", get(oauth::resource)).route("/.well-known/oauth-protected-resource/{*path}", get(oauth::resource)).route("/.well-known/oauth-authorization-server", get(oauth::server)).route("/.well-known/openid-configuration", get(oauth::server))
         .route("/oauth/register", post(oauth::register)).route("/oauth/token", post(oauth::token)).route("/oauth/revoke", post(oauth::revoke))
         .nest_service("/assets", tower_http::set_header::SetResponseHeader::overriding(ServeDir::new(web.join("assets")).precompressed_br().precompressed_gzip(), header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable")))
+        .route("/robots.txt", get(robots))
         .route("/", get({ let web = web.clone(); move |s: St, h: axum::http::HeaderMap| front(s, h, web.clone()) }))
-        .fallback_service(ServeDir::new(&web).fallback(ServeFile::new(web.join("index.html"))))
+        .fallback_service(ServeDir::new(&web).fallback(any({ let web = web.clone(); move |uri: axum::http::Uri| other(uri, web.clone()) })))
+        .layer(axum::middleware::from_fn(keep))
         .layer(CompressionLayer::new())
         .layer(fixed("content-security-policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; object-src 'none'"))
         .layer(fixed("x-content-type-options", "nosniff")).layer(fixed("referrer-policy", "no-referrer")).layer(fixed("x-frame-options", "DENY"));
@@ -168,7 +192,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sells = false;
     // The desktop app shows itself at one address and invites teammates to another, with the certificate they should expect.
     let (share_url, share_mark) = (var("SHARE_URL", &public_url).trim_end_matches('/').to_string(), match var("SHARE_CERT", "") { c if c.is_empty() => c, c => format!("#cert={c}") });
-    let set = Settings { share_url, share_mark, key, github_api: var("GITHUB_API_URL", "https://api.github.com").trim_end_matches('/').into(), github_web: var("GITHUB_URL", "https://github.com").trim_end_matches('/').into(), origins: var("MCP_ORIGINS", "").split_whitespace().map(str::to_string).collect(), client_documents: public_url.starts_with("https://"), secure: public_url.starts_with("https://"), sells, public_url: public_url.clone(), open_signup: var("OPEN_SIGNUP", "0") == "1", trust_proxy: var("TRUST_PROXY", "0") == "1", project_bytes: var("PROJECT_STORAGE_MB", "2048").parse::<i64>()? * 1_000_000, server_bytes: var("SERVER_STORAGE_MB", "0").parse::<i64>()? * 1_000_000, projects_each: var("MAX_PROJECTS", "0").parse()? };
+    let set = Settings { share_url, share_mark, key, github_api: var("GITHUB_API_URL", "https://api.github.com").trim_end_matches('/').into(), github_web: var("GITHUB_URL", "https://github.com").trim_end_matches('/').into(), origins: var("MCP_ORIGINS", "").split_whitespace().map(str::to_string).collect(), client_documents: public_url.starts_with("https://"), secure: public_url.starts_with("https://"), sells, public_url: public_url.clone(), open_signup: var("OPEN_SIGNUP", "0") == "1", website_first: var("WEBSITE_FIRST", "0") == "1", trust_proxy: var("TRUST_PROXY", "0") == "1", project_bytes: var("PROJECT_STORAGE_MB", "2048").parse::<i64>()? * 1_000_000, server_bytes: var("SERVER_STORAGE_MB", "0").parse::<i64>()? * 1_000_000, projects_each: var("MAX_PROJECTS", "0").parse()? };
     let http = reqwest::Client::builder().user_agent("counterpart").timeout(Duration::from_secs(60)).build()?;
     let app: App = Arc::new(Inner { db, dials: std::sync::RwLock::new(Dials { open_signup: set.open_signup, project_bytes: set.project_bytes, projects_each: set.projects_each, building: true, message: String::new() }), set, live: Default::default(), buckets: Default::default(), http, stored: Default::default() });
     std::sync::LazyLock::force(&admin::STARTED);
