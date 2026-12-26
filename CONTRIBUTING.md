@@ -22,6 +22,23 @@ Thank you for wanting to help. Small fixes are as welcome as large ones.
 
 A change here is carried into the main project by a maintainer, and arrives in the next release with your name on the commit.
 
+## Find something to do
+
+Issues with the label `good first issue` are small, name the files to look at, and need no knowledge of the rest. Write a short comment before you start, so two people do not do the same work. If nothing happens for two weeks, somebody else may take it.
+
+## Where things are
+
+| You want to change | Look in | Its tests |
+|---|---|---|
+| What the server answers, permissions, the database | `server/src`, `server/migrations` | `test/server.test.ts`, `test/teams.test.ts`, and `#[cfg(test)]` in Rust |
+| How folders stay in step | `src/client` | `test/sync.test.ts`, `test/share.test.ts` |
+| A command of the terminal program | `src/cli.ts` | `test/programs.test.ts` |
+| The tools agents get | `src/mcp.ts`, `server/src` | `test/mcp.test.ts` |
+| How requests are built and tested | `src/runner.ts`, `src/client` | `test/builds.test.ts`, `test/promises.test.ts` |
+| The documentation | `docs` | Read it aloud once |
+
+The web interface arrives ready to use, and its source is not here. Report faults in it as issues.
+
 ## Set up
 
 | You need | Version |
@@ -58,4 +75,4 @@ If you do not agree, open an issue and describe the idea instead.
 
 ## Behaviour
 
-Be kind and stay with the subject. No insults, no harassment, nothing private about others. A maintainer may remove comments and block people who do not follow this. Tell a maintainer privately, through the security form, if something happened that should not be public.
+The [code of conduct](CODE_OF_CONDUCT.md) counts for everybody, maintainers included.

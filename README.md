@@ -89,4 +89,15 @@ The name Counterpart and its logo are not part of the licence. A changed version
 
 ## Take part
 
-[Contributing](CONTRIBUTING.md) · [Report a security problem](SECURITY.md) · [Questions and ideas](https://github.com/ESE-Wahaj/counterpart-server/discussions)
+Counterpart is new, and small contributions change it a lot. You do not need to write code: a clear report of what confused you is just as useful.
+
+| You have | Good first step |
+|---|---|
+| Ten minutes | Run it, and [tell us where you got stuck](https://github.com/ESE-Wahaj/counterpart-server/discussions) |
+| An hour | Pick a [good first issue](https://github.com/ESE-Wahaj/counterpart-server/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22). Each one names the files to look at |
+| An agent we have not tested much | Try it with a small request, and report what happened. [What is tested so far](docs/agents.md#what-works-with-which-agent) |
+| An idea | Open an [issue](https://github.com/ESE-Wahaj/counterpart-server/issues/new/choose) before you write much code |
+
+[Contributing](CONTRIBUTING.md) · [Getting help](SUPPORT.md) · [Changes](CHANGELOG.md) · [Known limits](docs/limits.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Report a security problem](SECURITY.md)
+
+Website: [counter-part.org](https://counter-part.org) · [Blog](https://counter-part.org/blog/) · [YouTube](https://www.youtube.com/channel/UC3u0LrX3ylV36QU02FufYzQ) · [X](https://x.com/Counterpartorg)
