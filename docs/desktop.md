@@ -12,6 +12,26 @@ Counterpart as one program for Windows, macOS and Linux. It has the complete int
 | Ubuntu 22.04, Debian 12 or newer | `Counterpart_linux_x64.deb` |
 | Other Linux, 64 bit | `Counterpart_linux_x64.AppImage` |
 
+### One line
+
+It fetches the app, makes sure that it is exactly the file we released, installs it and opens it. It changes no security setting.
+
+Windows, in PowerShell:
+
+```
+irm https://counter-part.org/install.ps1 | iex
+```
+
+macOS and Linux:
+
+```
+curl -fsSL https://counter-part.org/install.sh | sh
+```
+
+Read them first if you like: [install.ps1](https://counter-part.org/install.ps1), [install.sh](https://counter-part.org/install.sh). There is no warning about an unknown publisher this way, because only browsers mark downloaded files. So the line compares the file's fingerprint itself. A virus scanner can still refuse a program without a paid certificate.
+
+### Or download the file
+
 Get the file from the [releases](https://github.com/ESE-Wahaj/counterpart-server/releases). We do not have paid signing certificates yet, so your computer may warn you. The release page lists the SHA-256 of every file. Compare it before you go on.
 
 ### Windows
