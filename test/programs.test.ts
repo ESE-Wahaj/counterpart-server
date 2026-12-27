@@ -12,6 +12,15 @@ import { CONFIG, SERVER } from "./team.ts";
 
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url)), fake = `node "${fileURLToPath(new URL("./fake-ai.mjs", import.meta.url))}"`;
 
+test("the program prints its version outside a linked folder", () => {
+  const version = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  for (const command of ["--version", "version"]) {
+    const r = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, command], { cwd: tmpdir(), encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), version);
+  }
+});
+
 test("the server agent as the program people start, with its keys out of reach of the project's code", async (c) => {
   const w = await world({}), ali = await w.person("Ali", "all"), home = mkdtempSync(join(tmpdir(), "counterpart-runner-"));
   // The project's own check reports which keys it can see. It reports by network, because the locked box hides every folder but its own.
