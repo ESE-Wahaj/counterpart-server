@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://counter-part.org">Website</a> · <a href="https://docs.counter-part.org">Documentation</a> · <a href="https://counter-part.org/download/">Desktop app</a> · <a href="https://counter-part.org/pricing/">Pricing</a> · <a href="https://github.com/ESE-Wahaj/counterpart-server/discussions">Questions</a></p>
 
-<p align="center"><a href="https://github.com/ESE-Wahaj/counterpart-server/releases/latest"><img src="https://img.shields.io/github/v/release/ESE-Wahaj/counterpart-server?label=version&labelColor=0a0d12&color=ffc94d" alt="Newest version"></a> <a href="https://github.com/ESE-Wahaj/counterpart-server/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/ESE-Wahaj/counterpart-server/check.yml?label=checks&labelColor=0a0d12" alt="Checks"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/licence-source_available-8fd3ee?labelColor=0a0d12" alt="Source available"></a> <a href="docs/licence.md"><img src="https://img.shields.io/badge/free-for_two_people-ffc94d?labelColor=0a0d12" alt="Free for two people"></a></p>
+<p align="center"><a href="https://github.com/ESE-Wahaj/counterpart-server/releases/latest"><img src="https://img.shields.io/github/v/release/ESE-Wahaj/counterpart-server?label=version&labelColor=0a0d12&color=ffc94d" alt="Newest version"></a> <a href="https://github.com/ESE-Wahaj/counterpart-server/actions/workflows/check.yml"><img src="https://img.shields.io/github/actions/workflow/status/ESE-Wahaj/counterpart-server/check.yml?label=checks&labelColor=0a0d12" alt="Checks"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/licence-source_available-8fd3ee?labelColor=0a0d12" alt="Source available"></a> <a href="docs/licence.md"><img src="https://img.shields.io/badge/free-for_four_people-ffc94d?labelColor=0a0d12" alt="Free for four people"></a></p>
 
 This repository is the part you run yourself: the server, the command line program, the agent tools and the documentation.
 
@@ -42,7 +42,7 @@ Fill in `DOMAIN`, `DATABASE_PASSWORD` and `SERVER_KEY` in `.env` first. Then ope
 Then make a project in your browser. Each developer runs this in their project folder:
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 counterpart setup https://your-server/team/project
 ```
 
@@ -83,7 +83,7 @@ The web interface comes ready to use with each release. Its source is not in thi
 
 ## Licence
 
-Free for two people, with everything in it. A team of up to ten pays $25 once, and the key also works on a server without internet. [Licence and price](docs/licence.md).
+Free for four people, with everything in it. A team of up to ten pays $25 once, and the key also works on a server without internet. [Licence and price](docs/licence.md).
 
 This project is **source available**, not open source: you can read, run and change it under the [Business Source License 1.1](LICENSE), but not offer it as a service or build a competing product from it. Each version becomes Apache 2.0 four years after it came out.
 

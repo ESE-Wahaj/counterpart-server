@@ -31,7 +31,8 @@ test("search engines may read a public server, and never a team's own", { skip }
     assert.ok(!seen.has(title) && !seen.has(say), `${path} has its own title and description`); seen.add(title).add(say); assert.ok(title.length <= 65, `${path}: the title is ${title.length} characters`);
     JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!);
     // Every link on the page to this site leads to something.
-    for (const [, to] of html.matchAll(/(?:href|src)="(\/[^"#]*)/g)) { if (/^\/(signup|login|home)$/.test(to!)) continue; const x = await get(open, to!); assert.equal(x.status, 200, `${path} links to ${to}`); if (to !== "/" && !to!.startsWith("/docs/") && !list.includes(to!)) assert.doesNotMatch(await x.text(), /<div id="root"><\/div>/, `${path} links to ${to}, which is not there`); }
+    for (const [, to] of html.matchAll(/(?:href|src)="(\/[^"#]*)/g)) { if (/^\/(signup|login|home|buy|blog\/)$/.test(to!)) continue; // the blog comes from another program
+      const x = await get(open, to!); assert.equal(x.status, 200, `${path} links to ${to}`); if (to !== "/" && !to!.startsWith("/docs/") && !list.includes(to!)) assert.doesNotMatch(await x.text(), /<div id="root"><\/div>/, `${path} links to ${to}, which is not there`); }
   }
 });
 test("the documentation says when a page does not exist, and is there as plain text", { skip }, async () => {

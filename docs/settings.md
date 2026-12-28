@@ -18,7 +18,8 @@ With Docker, set the ones marked **.env** in the file `.env`. `docker-compose.ym
 | `MAX_PROJECTS` **.env** | `0` | Most projects one person may create. `0` means no limit |
 | `SERVER_STORAGE_MB` **.env** | `0` | Largest size of the whole database. `0` means no limit |
 | `DB_CONNECTIONS` **.env** | `20` | Database connections for each copy of the server |
-| `SERVER_KEY` **.env** | none | At least 32 random characters. Locks the access to GitHub. If it is lost, connect GitHub again |
+| `SERVER_KEY` **.env** | none | At least 32 random characters. Locks saved keys: the access to GitHub, the sign-in of a test server, and the address for news. If it is lost, enter them again |
+| `CALL_PRIVATE` **.env** | `0` | `1` lets the server call `http` and private addresses when it checks promises or sends news. Only for your own server, and only if you trust every admin of a project on it |
 | `MCP_ORIGINS` **.env** | none | Websites that may call the MCP address from a browser, **separated by spaces**. Agents do not need this |
 | `RESEND_KEY`, `MAIL_FROM` **.env** | none | Send invitations by email through [Resend](https://resend.com). See [Sign in and email](sign-in.md) |
 | `MAIL_ORDERS` **.env** | none | Who gets an email when a team asks for a licence |

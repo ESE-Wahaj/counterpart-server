@@ -46,6 +46,13 @@ SUPABASE_SECRET=sb_secret_...
 > [!WARNING]
 > `SUPABASE_SECRET` opens everything in the Supabase project. It belongs only into `.env` on the server.
 
+## One person, one account
+
+Counterpart recognises people by their Supabase identity first, then by their confirmed address. Two addresses that reach the same Gmail inbox count as one.
+
+> [!NOTE]
+> Somebody who tries a password on an account without one is told which button to use. So a stranger who types an address can learn that it has an account here. We chose the clearer help. Tries are limited to a few a minute for each address.
+
 ## People who already have an account
 
 | They | What happens |

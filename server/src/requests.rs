@@ -79,10 +79,10 @@ pub async fn landed(tx: &mut PgConnection, p: &str, r: &Row, by: &str, version: 
     crate::goals::settle(tx, p, r.number).await
 }
 
-const LIST: &str = "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.need, r.contract, r.requester, r.assignee, r.state, r.version snapshot, r.replaces, r.deliver, EXISTS (SELECT 1 FROM users u WHERE u.id = r.assignee AND u.robot) robot, r.pull, r.pull_url \"pullUrl\", r.auto, r.goal, r.part, r.after, r.spent, r.created \"createdAt\", r.updated \"updatedAt\" FROM requests r WHERE r.project_id = $1";
+const LIST: &str = "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.need, r.contract, r.requester, r.assignee, r.state, r.version snapshot, r.replaces, r.deliver, EXISTS (SELECT 1 FROM users u WHERE u.id = r.assignee AND u.robot) robot, r.pull, r.pull_url \"pullUrl\", r.auto, r.imported, r.goal, r.part, r.after, r.spent, r.created \"createdAt\", r.updated \"updatedAt\" FROM requests r WHERE r.project_id = $1";
 pub async fn list(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
     enter(&app, &who, &p, Role::Read, "requests").await?;
-    Ok(Json(json!(rows!(&app.db, &format!("{LIST} ORDER BY r.state IN ('accepted','declined','cancelled'), r.number DESC LIMIT 300) x"), &p))))
+    Ok(Json(json!(rows!(&app.db, &format!("{LIST} AND NOT r.imported ORDER BY r.state IN ('accepted','declined','cancelled'), r.number DESC LIMIT 300) x"), &p))))
 }
 pub async fn show(State(app): St, who: Caller, Path((p, n)): Path<(String, i32)>) -> Out {
     enter(&app, &who, &p, Role::Read, "requests").await?;
@@ -113,7 +113,7 @@ fn waiting_for(state: &str, from: &str, to: &str, answered: bool) -> Option<Stri
 }
 pub async fn ask(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     let room = enter(&app, &who, &p, Role::Read, "requests").await?;
-    room.open()?;
+    room.open()?; room.builds()?;
     app.limit(format!("ask {} {p}", who.user), 30.0, 10.0)?;
     let (title, need) = (text(&j, "title", 160), text(&j, "need", 12_000));
     if title.is_empty() || need.is_empty() { return fail(400, "A request needs a title and a description of what is needed."); }
@@ -349,7 +349,7 @@ pub async fn act(State(app): St, who: Caller, Path((p, n, action)): Path<(String
 }
 
 pub async fn promises(db: &sqlx::PgPool, p: &str) -> Result<Vec<Value>, Fail> {
-    Ok(rows!(db, "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.contract, r.requester, r.assignee, r.version, pr.asked \"releaseAsked\" FROM promises pr JOIN requests r ON r.project_id = pr.project_id AND r.number = pr.request WHERE pr.project_id = $1 AND pr.state = 'active' ORDER BY r.number) x", p))
+    Ok(rows!(db, "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.contract, r.requester, r.assignee, r.version, pr.asked \"releaseAsked\", pr.staging, pr.works, pr.checked, pr.detail FROM promises pr JOIN requests r ON r.project_id = pr.project_id AND r.number = pr.request WHERE pr.project_id = $1 AND pr.state = 'active' ORDER BY r.number) x", p))
 }
 /// Only the person relying on a promise can let it go, unless they left or have been away for a week.
 pub async fn release(State(app): St, who: Caller, Path((p, n)): Path<(String, i32)>) -> Out {
@@ -376,7 +376,7 @@ pub async fn caught(State(app): St, who: Caller, Path(p): Path<String>, Json(j):
 pub async fn insights(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
     enter(&app, &who, &p, Role::Read, "requests").await?;
     let v = one!(&app.db, "WITH e AS (SELECT request, min(at) FILTER (WHERE kind = 'approved') approved, max(at) FILTER (WHERE kind = 'accepted') done, count(*) FILTER (WHERE kind = 'started') builds, count(*) FILTER (WHERE kind = 'check-failed') fixes, count(*) FILTER (WHERE kind = 'question') questions FROM request_events WHERE project_id = $1 GROUP BY request),
-        r AS (SELECT q.number id, q.title, f.name \"from\", t.name \"to\", q.state, (e.approved - q.created) / 1000.0 \"waitedForApproval\", CASE WHEN q.state = 'accepted' THEN (e.done - e.approved) / 1000.0 END \"approvalToWorking\", CASE WHEN q.state = 'accepted' THEN (e.done - q.created) / 1000.0 END \"askToWorking\", e.builds, e.fixes, e.questions, q.state = 'accepted' AND e.builds = 1 AND e.fixes = 0 \"firstTry\" FROM requests q JOIN e ON e.request = q.number JOIN users f ON f.id = q.requester LEFT JOIN users t ON t.id = q.assignee WHERE q.project_id = $1 ORDER BY q.number)
+        r AS (SELECT q.number id, q.title, f.name \"from\", t.name \"to\", q.state, (e.approved - q.created) / 1000.0 \"waitedForApproval\", CASE WHEN q.state = 'accepted' THEN (e.done - e.approved) / 1000.0 END \"approvalToWorking\", CASE WHEN q.state = 'accepted' THEN (e.done - q.created) / 1000.0 END \"askToWorking\", e.builds, e.fixes, e.questions, q.state = 'accepted' AND e.builds = 1 AND e.fixes = 0 \"firstTry\" FROM requests q JOIN e ON e.request = q.number JOIN users f ON f.id = q.requester LEFT JOIN users t ON t.id = q.assignee WHERE q.project_id = $1 AND NOT q.imported ORDER BY q.number)
         SELECT jsonb_build_object('asked', count(*), 'working', count(*) FILTER (WHERE state = 'accepted'), 'firstTry', count(*) FILTER (WHERE \"firstTry\"),
           'typicalAskToWorking', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"askToWorking\"), 'typicalApprovalToWorking', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"approvalToWorking\"), 'typicalWaitForApproval', percentile_cont(0.5) WITHIN GROUP (ORDER BY \"waitedForApproval\"),
           'stoppedByPromises', (SELECT count(*) FROM catches WHERE project_id = $1 AND kind = 'promise'), 'stoppedByChecks', (SELECT count(*) FROM catches WHERE project_id = $1 AND kind = 'check'), 'versions', (SELECT coalesce(head, 0) FROM projects WHERE id = $1),
@@ -393,6 +393,7 @@ pub async fn sweep(db: &sqlx::PgPool) -> Result<(), Fail> {
     let stale: Vec<String> = sqlx::query_scalar("WITH s AS (UPDATE requests SET state = 'failed', attempt = NULL, lease = NULL, updated = now_ms() WHERE state = 'building' AND lease < now_ms() RETURNING project_id, number, assignee), e AS (INSERT INTO request_events (project_id, request, actor, kind, text) SELECT project_id, number, assignee, 'failed', 'The computer building this stopped responding. Approve it again to retry.' FROM s) SELECT DISTINCT project_id FROM s").fetch_all(db).await?;
     for p in stale { announce(db, &p, "requests").await?; }
     run!(db, "DELETE FROM rule_uses WHERE at < now_ms() - 30 * 86400000::bigint");
+    run!(db, "DELETE FROM spent_refresh WHERE at < now_ms() - 70 * 86400000::bigint");
     run!(db, "DELETE FROM mcp_calls WHERE at < now_ms() - 7 * 86400000::bigint");
     Ok(())
 }

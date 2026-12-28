@@ -33,7 +33,7 @@ counterpart login https://192.168.1.20:4747 --fingerprint 3f9a...
 Their browser warns about the certificate, because no outside authority vouches for it.
 
 > [!WARNING]
-> `npm install -g https://...` may refuse this server's own certificate. We have not tested that step on such a network. If it fails, copy the file `app/dist/counterpart.tgz` to the other computer and run `npm install -g counterpart.tgz` there.
+> `npm install -g --allow-remote=root https://...` may refuse this server's own certificate. We have not tested that step on such a network. If it fails, copy the file `app/dist/counterpart.tgz` to the other computer and run `npm install -g counterpart.tgz` there.
 
 | Option | Does |
 |---|---|

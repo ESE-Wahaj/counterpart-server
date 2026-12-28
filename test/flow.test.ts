@@ -26,6 +26,7 @@ test("ask through Claude's tools, approve, build, check on both computers, arriv
   assert.match(await call("start_work", { what: "Change the server", files: ["server.js"] }), /Nobody else/);
   assert.match(await call("write_note", { title: "Login rules", body: "Use [[server.js]].", kind: "decision" }), /Saved/);
   assert.match(await call("write_note", { title: "Login rules", body: "Tokens last a day.", mode: "add" }), /Saved/);
+  assert.ok(!(await call("project_brief")).includes("Login rules"), "an agent's decision waits for a person"); const rule = (await t.app.browser.get("notes")).find((n: any) => n.title === "Login rules"); await t.app.browser.post(`notes/${rule.number}/accept`, { edition: rule.edition });
   assert.match(await call("read_note", { title: "login rules" }), /server\.js[\s\S]*Tokens last a day/);
   const brief = await call("project_brief");
   assert.match(brief, /Login rules/);

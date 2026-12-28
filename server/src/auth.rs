@@ -1,5 +1,5 @@
 //! Accounts, sessions, and connecting a computer without typing a password into a terminal.
-use crate::{base::*, identity, one, rows, run, teams};
+use crate::{base::*, identity, mail, one, rows, run, teams};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::{SaltString, rand_core::OsRng}};
 use axum::{Json, extract::{Path, State}, http::{HeaderMap, HeaderValue, header::{SET_COOKIE, USER_AGENT}}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
@@ -47,6 +47,8 @@ pub async fn make(app: &App, email: &str, n: &New, pass: String, auth_id: Option
     let mut tx = app.db.begin().await?;
     // The very first person runs the server. The lock makes sure two people signing up at once cannot both be first.
     run!(&mut *tx, "SELECT 1 FROM server_settings WHERE id = 1 FOR UPDATE");
+    // The same inbox under another spelling is the same person.
+    if sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE NOT robot AND mailbox(email) = $1)").bind(identity::mailbox(email)).fetch_one(&mut *tx).await? { return fail(409, "There is already an account with this email. Sign in instead."); }
     match sqlx::query("INSERT INTO users (id, email, name, pass, auth_id, super) VALUES ($1, $2, $3, $4, $5, NOT EXISTS (SELECT 1 FROM users WHERE NOT robot))").bind(&id).bind(email).bind(&n.name).bind(pass).bind(auth_id).execute(&mut *tx).await {
         Err(e) if taken(&e) => return fail(409, "There is already an account with this email. Sign in instead."),
         r => r?,
@@ -56,6 +58,8 @@ pub async fn make(app: &App, email: &str, n: &New, pass: String, auth_id: Option
     if !n.username.is_empty() && got != n.username { return fail(409, "This username is taken. Pick another."); }
     run!(&mut *tx, "UPDATE orgs SET person = $2 WHERE id = $1", &space, &id);
     tx.commit().await?;
+    // Whoever runs the server hears about new people, at most ten emails a day. All of them are in the control room.
+    if let Some(to) = mail::orders().filter(|_| app.limit("new accounts".into(), 10.0, 10.0 / 1440.0).is_ok()) { mail::send(app, mail::Letter { to, subject: format!("New account: {}", mail::named(&n.name)), title: "Somebody made an account".into(), lines: vec![format!("{} ({email}) has an account now.", mail::named(&n.name))], button: Some(("Open the control room".into(), format!("{}/control/people", app.set.public_url))), small: "Sent to whoever runs this server.".into() }); }
     Ok(id)
 }
 pub async fn signup(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
@@ -74,11 +78,15 @@ pub async fn signup(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Resul
 }
 pub async fn login(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result<Response, Fail> {
     let (email, password) = (text(&j, "email", 200).to_lowercase(), j["password"].as_str().unwrap_or(""));
-    app.limit(format!("login {email}"), 8.0, 4.0)?;
+    app.limit(format!("login {}", identity::mailbox(&email)), 8.0, 4.0)?;
     app.limit(format!("login-ip {}", app.ip(&h)), 60.0, 60.0)?;
-    if app.set.supabase.is_some() && let Some(id) = identity::login(&app, &h, &email, password).await? { return start_session(&app, &id, &h, json!({ "ok": true })).await; }
+    if app.set.supabase.is_some() { match identity::login(&app, &h, &email, password).await? {
+        identity::Known::Person(id) => return start_session(&app, &id, &h, json!({ "ok": true })).await,
+        identity::Known::OtherWay(ways) => return Ok(identity::other_way(403, ways)),
+        identity::Known::Nobody => {}
+    } }
     // Accounts that Supabase does not know: all of them on a server without it, and on one with it those from before.
-    let row: Option<(String, String, bool)> = sqlx::query_as("SELECT id, pass, paused IS NOT NULL FROM users WHERE lower(email) = $1 AND auth_id IS NULL").bind(&email).fetch_optional(&app.db).await?;
+    let row: Option<(String, String, bool)> = sqlx::query_as("SELECT id, pass, paused IS NOT NULL FROM users WHERE mailbox(email) = $1 AND auth_id IS NULL ORDER BY lower(email) = $2 DESC, created LIMIT 1").bind(identity::mailbox(&email)).bind(&email).fetch_optional(&app.db).await?;
     let paused = row.as_ref().is_some_and(|r| r.2);
     let (id, pass) = row.map(|r| (r.0, r.1)).unzip();
     if !right_password(password.to_string(), pass).await { return fail(403, "That email and password do not match."); }
@@ -101,12 +109,13 @@ pub async fn logout(State(app): St, who: Caller) -> Out { run!(&app.db, "DELETE 
 pub async fn me(State(app): St, who: Caller) -> Out {
     let scope = who.token.as_ref().and_then(|t| t.project.clone());
     let orgs = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT o.id, o.slug, o.name, m.role, o.person = $1 IS TRUE own, (SELECT count(*) FROM org_members WHERE org_id = o.id) people FROM orgs o JOIN org_members m ON m.org_id = o.id WHERE m.user_id = $1 AND $2::text IS NULL ORDER BY o.name) x", &who.user, &scope);
-    let projects = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT p.id, p.slug, p.name, p.about, p.head, p.paused, o.slug org, CASE WHEN o2.role IN ('owner','admin') THEN 'admin' ELSE m.role END role, (SELECT at FROM versions v WHERE v.project_id = p.id AND v.number = p.head) \"updatedAt\", (SELECT count(*) FROM requests r WHERE r.project_id = p.id AND r.state = 'pending' AND (r.assignee = $1 OR (r.assignee IS NULL AND r.requester <> $1))) waiting, (SELECT count(*) FROM project_members WHERE project_id = p.id) people
-        FROM projects p JOIN orgs o ON o.id = p.org_id JOIN users u ON u.id = $1 LEFT JOIN org_members o2 ON o2.org_id = o.id AND o2.user_id = u.id LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = u.id WHERE (o2.user_id IS NOT NULL OR u.robot) AND (m.role IS NOT NULL OR o2.role IN ('owner','admin')) AND ($2::text IS NULL OR p.id = $2) ORDER BY 9 DESC NULLS LAST, p.name) x", &who.user, &scope);
+    let projects = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT p.id, p.slug, p.name, p.about, p.head, p.paused, coalesce(p.mcp->>'mode', 'all') \"mode\", o.slug org, CASE WHEN o2.role IN ('owner','admin') THEN 'admin' ELSE m.role END role, (SELECT at FROM versions v WHERE v.project_id = p.id AND v.number = p.head) \"updatedAt\", (SELECT count(*) FROM requests r WHERE r.project_id = p.id AND r.state = 'pending' AND (r.assignee = $1 OR (r.assignee IS NULL AND r.requester <> $1))) waiting, (SELECT count(*) FROM project_members WHERE project_id = p.id) people
+        FROM projects p JOIN orgs o ON o.id = p.org_id JOIN users u ON u.id = $1 LEFT JOIN org_members o2 ON o2.org_id = o.id AND o2.user_id = u.id LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = u.id WHERE (o2.user_id IS NOT NULL OR u.robot) AND (m.role IS NOT NULL OR o2.role IN ('owner','admin')) AND ($2::text IS NULL OR p.id = $2) ORDER BY 10 DESC NULLS LAST, p.name) x", &who.user, &scope);
     let (email, boss): (String, bool) = sqlx::query_as("SELECT email, super FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?;
     let username: Option<String> = sqlx::query_scalar("SELECT slug FROM orgs WHERE person = $1").bind(&who.user).fetch_optional(&app.db).await?;
+    let ways = if who.person && app.set.supabase.is_some() { Some(identity::ways_for(&app, &who.user).await?) } else { None };
     let d = app.dials.read().unwrap().clone();
-    Ok(Json(json!({ "super": boss && who.person, "server": { "message": d.message, "building": d.building }, "username": username, "id": who.user, "name": who.name, "email": if who.person { Some(email) } else { None }, "person": who.person, "device": who.token.as_ref().map(|t| &t.id), "orgs": orgs, "projects": projects })))
+    Ok(Json(json!({ "ways": ways, "super": boss && who.person, "server": { "message": d.message, "building": d.building }, "username": username, "id": who.user, "name": who.name, "email": if who.person { Some(email) } else { None }, "person": who.person, "device": who.token.as_ref().map(|t| &t.id), "orgs": orgs, "projects": projects })))
 }
 pub async fn update_me(State(app): St, who: Caller, Json(j): Json<Value>) -> Out {
     who.person()?;
@@ -114,6 +123,7 @@ pub async fn update_me(State(app): St, who: Caller, Json(j): Json<Value>) -> Out
         if !knows_password(&app, &who.user, j["password"].as_str().unwrap_or("")).await? { return fail(403, "Your current password is not right."); }
         set_password(&app, &who.user, new).await?;
         run!(&app.db, "DELETE FROM sessions WHERE user_id = $1 AND id <> $2", &who.user, &who.session);
+        let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?; identity::password_changed(&app, &email);
     }
     let name = text(&j, "name", 60);
     if !name.is_empty() { run!(&app.db, "UPDATE users SET name = $2 WHERE id = $1", &who.user, &name); run!(&app.db, "UPDATE orgs SET name = $2 WHERE person = $1", &who.user, &name); }
@@ -138,6 +148,7 @@ pub async fn reset(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result
     let user: Option<String> = sqlx::query_scalar("DELETE FROM reset_links WHERE hash = $1 AND expires > $2 RETURNING user_id").bind(sha(j["code"].as_str().unwrap_or(""))).bind(now()).fetch_optional(&app.db).await?;
     let Some(user) = user else { return fail(403, "This link was already used or has expired. Ask for a new one.") };
     set_password(&app, &user, new).await?;
+    run!(&app.db, "UPDATE users SET ways = array_append(ways, 'password') WHERE id = $1 AND NOT 'password' = ANY(ways)", &user);
     // Whoever had the old password loses every sign-in and token.
     run!(&app.db, "DELETE FROM sessions WHERE user_id = $1", &user);
     run!(&app.db, "DELETE FROM tokens WHERE user_id = $1", &user);

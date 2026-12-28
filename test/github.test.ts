@@ -107,6 +107,14 @@ test("problems on GitHub are explained, and nothing is lost", async (c) => {
 });
 async function guest(ali: any) { const x = new Browser({ server: ali.api.server }); await x.post("/signup", { name: "Sara", email: "sara@test.example", password: PASSWORD }); ali.browser.project = ali.api.project; const link = (await ali.browser.post("/orgs/shop-team/invites", { project: ali.api.project, projectRole: "write" })).url; await x.post(`/invites/${link.split("/").at(-1)}`); x.project = ali.api.project; return x; }
 
+test("an agent hears about an open pull request that changes the same file", async (c) => {
+  const { gh, ali, b, w, settled, connect } = await setup(c); gh.push({ "a.js": "1\n", "b.js": "1\n" }); await connect({ mode: "push" }); await settled(); await ali.ws.pull();
+  gh.push({ "a.js": "2\n" }, "Work", "faster"); gh.open("faster", "Make a faster"); await settled();
+  const { token } = await b.post("tokens", { name: "agent", scopes: ["code:read", "notes"] }), start = async (files: string[]) => { const r = await fetch(`${w.url}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_work", arguments: { what: "Speed", files } } }) }); return JSON.stringify((await r.json() as any).result); };
+  await until("the warning", async () => /Make a faster/.test(await start(["a.js"]))); assert.doesNotMatch(await start(["b.js"]), /Make a faster/);
+  gh.mergePull(1); await settled(); await until("no warning any more", async () => !/Make a faster/.test(await start(["a.js"])));
+});
+
 test("the server's own GitHub App: signed in, one repository, signed calls", async (c) => {
   const { gh, b, w, settled, state, read } = await setup(c); gh.push({ "a.js": "1\n" });
   const visit = async (path: string) => fetch(`${w.url}${path}`, { headers: { cookie: b.cookie }, redirect: "manual" });

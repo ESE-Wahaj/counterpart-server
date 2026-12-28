@@ -162,7 +162,7 @@ pub async fn publish(State(app): St, who: Caller, Path(p): Path<String>, Json(j)
     }
     let checked: Vec<i32> = j["promises"].as_array().into_iter().flatten().filter_map(|n| n.as_i64()).map(|n| n as i32).collect();
     let replaced = request.as_ref().map(|r| r.replaces.clone()).unwrap_or_default();
-    let skipped: Option<i32> = sqlx::query_scalar("SELECT request FROM promises WHERE project_id = $1 AND state = 'active' AND request <> ALL($2) AND request <> ALL($3) LIMIT 1").bind(&p).bind(&checked).bind(&replaced).fetch_optional(&mut *tx).await?;
+    let skipped: Option<i32> = sqlx::query_scalar("SELECT request FROM promises WHERE project_id = $1 AND state = 'active' AND NOT staging AND request <> ALL($2) AND request <> ALL($3) LIMIT 1").bind(&p).bind(&checked).bind(&replaced).fetch_optional(&mut *tx).await?;
     if skipped.is_some() { return fail(409, "A new promise was made while this was being checked. It needs checking again."); }
 
     let number = head.unwrap_or(0) + 1;
@@ -278,7 +278,7 @@ async fn promised(db: &sqlx::PgPool, p: &str, files: &[String], near: &[String])
 }
 /// The work is finished: versions that were shared meanwhile under the plan's words get the words that say what changed.
 pub async fn finished(app: &App, who: &Caller, p: &str, message: &str) -> Result<Vec<Value>, Fail> {
-    enter(app, who, p, Role::Write, "requests").await?;
+    enter(app, who, p, Role::Write, who.reads()).await?;
     let d = format!("mcp {}", who.token.as_ref().map_or("", |t| &t.id));
     let mut tx = app.db.begin().await?;
     let Some((what, at)) = sqlx::query_as::<_, (String, i64)>("DELETE FROM intents WHERE project_id = $1 AND device_id = $2 RETURNING what, at").bind(p).bind(&d).fetch_optional(&mut *tx).await? else { return fail(409, "Nothing was started from here. Call start_work first.") };
@@ -290,7 +290,7 @@ pub async fn finished(app: &App, who: &Caller, p: &str, message: &str) -> Result
 }
 /// An agent says what it is about to change, and hears who is already there.
 pub async fn intent(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
-    enter(&app, &who, &p, Role::Read, "requests").await?;
+    enter(&app, &who, &p, Role::Read, who.reads()).await?;
     // An agent connected by address has no computer of its own here, so its connection stands for it.
     let by_address = who.token.as_ref().filter(|t| t.kind != "device").map(|t| format!("mcp {}", t.id));
     let d = match &by_address { Some(d) => d.as_str(), None => who.device()? };
@@ -303,7 +303,9 @@ pub async fn intent(State(app): St, who: Caller, Path(p): Path<String>, Json(j):
         FROM (SELECT * FROM presence WHERE project_id = $1 AND seen > now_ms() - 75000 AND device_id <> $2) pr FULL JOIN (SELECT * FROM intents WHERE project_id = $1 AND at > now_ms() - 3600000 AND device_id <> $2) i ON i.device_id = pr.device_id JOIN users u ON u.id = coalesce(i.user_id, pr.user_id) WHERE NOT ($5 AND u.id = $6)) x WHERE cardinality(same) + cardinality(nearby) > 0", &p, d, &files, &near, by_address.is_some(), &who.user);
     let keep = promised(&app.db, &p, &files, &near).await?;
     announce(&app.db, &p, "people").await?;
-    Ok(Json(json!({ "overlaps": overlaps, "keep": keep })))
+    // Work that is only on GitHub so far. The branch that Counterpart itself keeps there is not somebody's work.
+    let pulls = if files.is_empty() { vec![] } else { rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.number, u.title, u.author, u.url, (SELECT array_agg(f ORDER BY f) FROM unnest(u.files) f WHERE f = ANY($2)) same FROM pulls u LEFT JOIN github g ON g.project_id = u.project_id WHERE u.project_id = $1 AND u.open AND u.files && $2 AND u.number IS DISTINCT FROM g.pull ORDER BY u.updated DESC LIMIT 10) x", &p, &files) };
+    Ok(Json(json!({ "overlaps": overlaps, "keep": keep, "pulls": pulls })))
 }
 
 #[cfg(test)]

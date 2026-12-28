@@ -24,6 +24,7 @@ services:
       TRUST_PROXY: "1"
       SERVER_KEY: ${SERVER_KEY:-}
       MCP_ORIGINS: ${MCP_ORIGINS:-}
+      CALL_PRIVATE: ${CALL_PRIVATE:-0}
       RESEND_KEY: ${RESEND_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_ORDERS: ${MAIL_ORDERS:-}

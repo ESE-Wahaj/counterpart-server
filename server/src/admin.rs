@@ -19,9 +19,21 @@ pub async fn measure(db: sqlx::PgPool) {
 
 /// A server admin in a signed-in browser. A token can never be one, so no AI agent can reach this.
 pub struct Boss(pub Caller);
+/// The makers' own admin portal, a program next to this one. It has checked its person itself, with a password and a code, and says who it is.
+const PORTAL: &str = "The server's admin";
+fn portal(h: &axum::http::HeaderMap) -> Option<Result<Boss, Fail>> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let given = h.get("x-portal-key")?;
+    static KEY: LazyLock<Option<String>> = LazyLock::new(|| std::env::var("PORTAL_KEY").ok().map(|k| k.trim().to_string()).filter(|k| k.len() >= 32));
+    // Whatever came through the proxy came from outside, and this door is only for the program next to this one.
+    let good = !h.contains_key("x-forwarded-for") && KEY.as_ref().is_some_and(|k| sha(k) == sha(given.to_str().unwrap_or("")));
+    let name = h.get("x-portal-who").and_then(|v| URL_SAFE_NO_PAD.decode(v.as_bytes()).ok()).and_then(|b| String::from_utf8(b).ok()).map(|n| n.chars().filter(|c| !c.is_control()).take(60).collect::<String>()).filter(|n| !n.trim().is_empty());
+    Some(match (good, name) { (true, Some(n)) => Ok(Boss(Caller { user: PORTAL.into(), name: format!("{n} (portal)"), person: true, session: String::new(), token: None })), _ => fail(403, "Only an admin of this server can open this.") })
+}
 impl FromRequestParts<App> for Boss {
     type Rejection = Fail;
     async fn from_request_parts(p: &mut Parts, app: &App) -> Result<Self, Fail> {
+        if let Some(b) = portal(&p.headers) { return b; }
         let who = Caller::from_request_parts(p, app).await?;
         who.person()?;
         let is: bool = sqlx::query_scalar("SELECT super FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?;
@@ -74,6 +86,8 @@ pub async fn people(State(app): St, _: Boss, Query(q): Query<HashMap<String, Str
         (SELECT count(*) FROM sessions WHERE user_id = u.id) browsers, (SELECT count(*) FROM tokens WHERE user_id = u.id) tokens, (SELECT coalesce(jsonb_agg(o.name ORDER BY o.name), '[]') FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id) orgs, (SELECT count(*) FROM requests WHERE requester = u.id) asked, (SELECT count(*) FROM versions WHERE author = u.id) shared
         FROM users u WHERE NOT u.robot AND (u.name ILIKE $1 OR u.email ILIKE $1) ORDER BY u.super DESC, 7 DESC NULLS LAST LIMIT 200) x", find))))
 }
+/// People who began to sign up and never confirmed their address.
+pub async fn waiting(State(app): St, _: Boss) -> Out { Ok(Json(json!(crate::identity::unfinished(&app).await?))) }
 pub async fn projects(State(app): St, _: Boss, Query(q): Query<HashMap<String, String>>) -> Out {
     let (find, room) = (like(q.get("q")), app.dials.read().unwrap().project_bytes);
     Ok(Json(json!(rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT p.id, p.name, p.slug, o.slug org, o.name \"orgName\", p.paused, p.head versions, p.bytes, $2::int8 room, p.created, (SELECT at FROM versions v WHERE v.project_id = p.id AND v.number = p.head) \"updatedAt\", (SELECT count(*) FROM project_members m JOIN users u ON u.id = m.user_id WHERE m.project_id = p.id AND NOT u.robot) people,
@@ -86,7 +100,7 @@ pub async fn teams(State(app): St, _: Boss, Query(q): Query<HashMap<String, Stri
     let find = like(q.get("q"));
     Ok(Json(json!(rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT o.id, o.slug, o.name, o.person IS NOT NULL person, o.created, CASE WHEN o.support_until > now_ms() THEN o.support_until END support, (SELECT count(*) FROM projects WHERE org_id = o.id) projects, (SELECT coalesce(sum(bytes), 0)::bigint FROM projects WHERE org_id = o.id) bytes,
         (SELECT jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name, 'email', u.email, 'role', m.role, 'visitor', m.visitor) ORDER BY m.role = 'owner' DESC, m.joined) FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id) people,
-        (SELECT count(*) FROM org_members WHERE org_id = o.id AND NOT visitor) taken, greatest(2, (SELECT max(seats) FROM licences l WHERE l.org_id = o.id AND l.ended IS NULL AND (l.expires IS NULL OR l.expires > now_ms() - 2592000000))) seats
+        (SELECT count(*) FROM org_members WHERE org_id = o.id AND NOT visitor) taken, greatest(4, (SELECT max(seats) FROM licences l WHERE l.org_id = o.id AND l.ended IS NULL AND (l.expires IS NULL OR l.expires > now_ms() - 2592000000))) seats
         FROM orgs o WHERE o.name ILIKE $1 OR o.slug ILIKE $1 OR EXISTS (SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND (u.name ILIKE $1 OR u.email ILIKE $1)) ORDER BY o.created DESC LIMIT 200) x", find))))
 }
 /// Titles only. What was asked in detail stays with the team.
@@ -104,14 +118,15 @@ fn like(q: Option<&String>) -> String { format!("%{}%", q.map(|s| s.trim().chars
 
 /// Taking over an account or a team is a big step, so it needs the password again, not only an open browser.
 async fn sure(app: &App, who: &Caller, j: &Value) -> Result<(), Fail> {
+    if who.user == PORTAL { return Ok(()); } // the portal asked for its own password
     if auth::knows_password(app, &who.user, j["password"].as_str().unwrap_or("")).await? { Ok(()) } else { fail(403, "That is not your password. If you sign in with Google or GitHub, first set one with \"Forgot your password?\" on the sign-in page.") }
 }
 pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Path<(String, String)>, Json(j): Json<Value>) -> Out {
-    if ["promote", "demote", "reset"].contains(&action.as_str()) { sure(&app, &who, &j).await?; }
+    if ["promote", "demote", "reset", "remove"].contains(&action.as_str()) { sure(&app, &who, &j).await?; }
     let mut tx = app.db.begin().await?;
     // One admin action at a time, so two admins cannot remove each other in the same moment.
     run!(&mut *tx, "SELECT 1 FROM server_settings WHERE id = 1 FOR UPDATE");
-    let still: bool = sqlx::query_scalar("SELECT super AND paused IS NULL FROM users WHERE id = $1").bind(&who.user).fetch_one(&mut *tx).await?;
+    let still: bool = who.user == PORTAL || sqlx::query_scalar::<_, bool>("SELECT super AND paused IS NULL FROM users WHERE id = $1").bind(&who.user).fetch_one(&mut *tx).await?;
     if !still { return fail(403, "Only an admin of this server can do this."); }
     let row: Option<(String, bool, bool)> = sqlx::query_as("SELECT name, super, paused IS NOT NULL FROM users WHERE id = $1 AND NOT robot").bind(&id).fetch_optional(&mut *tx).await?;
     let Some((name, boss, paused)) = row else { return fail(404, "No such person.") };
@@ -141,9 +156,25 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
             if boss && n < 2 { return fail(409, "Someone has to run this server. Make another person an admin first."); }
             run!(&mut *tx, "UPDATE users SET super = false WHERE id = $1", &id);
         }
+        // Everything that says who this was goes. What they gave to a team stays with the team, without their name.
+        "remove" => {
+            if boss { return fail(409, "This person runs the server too. Take that away first."); }
+            let (email, auth_id): (String, Option<String>) = sqlx::query_as("SELECT email, auth_id FROM users WHERE id = $1 FOR UPDATE").bind(&id).fetch_one(&mut *tx).await?;
+            if !j["email"].as_str().is_some_and(|e| e.trim().eq_ignore_ascii_case(&email)) { return fail(400, "Type the person's email address to confirm."); }
+            let alone: Option<String> = sqlx::query_scalar("SELECT o.name FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $1 AND m.role = 'owner' WHERE o.person IS NULL AND EXISTS (SELECT 1 FROM org_members x WHERE x.org_id = o.id AND x.user_id <> $1) AND NOT EXISTS (SELECT 1 FROM org_members x WHERE x.org_id = o.id AND x.user_id <> $1 AND x.role = 'owner') LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?;
+            if let Some(team) = alone { return fail(409, format!("This person is the only owner of the team \"{team}\". It needs another owner first.")); }
+            let guests: Option<String> = sqlx::query_scalar("SELECT p.name FROM orgs o JOIN projects p ON p.org_id = o.id JOIN project_members m ON m.project_id = p.id JOIN users u ON u.id = m.user_id WHERE o.person = $1 AND u.id <> $1 AND NOT u.robot LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?;
+            if let Some(project) = guests { return fail(409, format!("Others work in this person's own project \"{project}\". Move or delete it first.")); }
+            let others: Vec<String> = sqlx::query_scalar("DELETE FROM other_logins WHERE user_id = $1 RETURNING auth_id").bind(&id).fetch_all(&mut *tx).await?;
+            run!(&mut *tx, "DELETE FROM orgs o WHERE o.person = $1 OR (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = $1) AND NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id <> $1))", &id);
+            for sql in ["DELETE FROM org_members WHERE user_id = $1", "DELETE FROM project_members WHERE user_id = $1", "DELETE FROM tokens WHERE user_id = $1", "DELETE FROM reset_links WHERE user_id = $1", "DELETE FROM presence WHERE user_id = $1", "DELETE FROM chats WHERE user_id = $1", "DELETE FROM licence_orders WHERE user_id = $1", cut] { sqlx::query(sql).bind(&id).execute(&mut *tx).await?; }
+            run!(&mut *tx, "UPDATE users SET name = 'Someone who left', email = 'removed-' || id || '@removed.invalid', pass = '', auth_id = NULL, ways = NULL, paused = now_ms() WHERE id = $1", &id);
+            // Last, so nothing is lost there when something here refuses.
+            for a in auth_id.iter().chain(&others) { crate::identity::forget(&app, a).await?; }
+        }
         _ => return fail(404, "Unknown action."),
     }
-    log(&mut *tx, &who, &format!("person.{action}"), &name).await?;
+    log(&mut *tx, &who, &format!("person.{action}"), if action == "remove" { &id } else { &name }).await?;
     changed(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(out))
@@ -169,6 +200,7 @@ pub async fn act_project(State(app): St, Boss(who): Boss, Path((p, action)): Pat
         "resume" => { run!(&mut *tx, "UPDATE projects SET paused = NULL WHERE id = $1", &p); }
         // Joining is the only way in to code and notes, and it leaves a mark the team can see.
         "enter" => {
+            if who.user == PORTAL { return fail(403, "Nobody enters a project from the portal. Use the control room in the app, after the team has let you in."); }
             // A team's code is theirs. Running the server is no reason to read it, so an owner has to open the door first.
             let open: bool = sqlx::query_scalar("SELECT coalesce(o.support_until > now_ms(), false) OR EXISTS (SELECT 1 FROM org_members WHERE org_id = o.id AND user_id = $2) FROM orgs o WHERE o.id = $1").bind(&org).bind(&who.user).fetch_one(&mut *tx).await?;
             if !open { return fail(403, "This team has not let you in. One of its owners can, for a day: on the team's page, under Settings."); }

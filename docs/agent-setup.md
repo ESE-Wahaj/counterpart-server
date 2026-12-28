@@ -9,7 +9,7 @@ Find your agent and copy its lines. In every line, replace `https://your-server/
 **In a linked folder.** Your files also stay in step with the team. Do this once in your project folder:
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 counterpart setup https://your-server/team/project
 ```
 

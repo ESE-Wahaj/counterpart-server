@@ -1,4 +1,4 @@
-//! A team of two is free. Bigger teams need a licence key.
+//! A team of four is free. Bigger teams need a licence key.
 //! The key is signed with Ed25519, so every server can check it by itself. Nothing is sent anywhere.
 //! A missing or ended licence never locks anybody out: it only stops new people from joining.
 use crate::{base::*, mail, one, run};
@@ -7,7 +7,14 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use serde_json::{Value, json};
 
-pub const FREE: i64 = 2;
+pub const FREE: i64 = 4;
+/// What one licence costs, in dollars, and how many people it is for.
+pub const PRICE: f64 = 25.0;
+pub const UP_TO: i32 = 10;
+#[cfg(feature = "sell")]
+fn card() -> bool { crate::pay::on() }
+#[cfg(not(feature = "sell"))]
+fn card() -> bool { false }
 /// After its last day a licence still counts for this long, so nobody is caught out by a weekend.
 pub const GRACE: i64 = 30 * 86_400_000;
 /// The public half of the key that signs licences. The other half is with the people who sell them.
@@ -43,15 +50,18 @@ pub async fn room(tx: &mut sqlx::PgConnection, org: &str) -> Result<(), Fail> {
     fail(402, format!("This team has {seats} places and all of them are taken. Its owner can add a licence under Licence, then this link works."))
 }
 
+/// People who may still come: every open invitation, and for a link that many may use, as often as it may be used.
+pub async fn invited(db: &sqlx::PgPool, org: &str) -> Result<i64, Fail> { Ok(sqlx::query_scalar("SELECT coalesce(sum(uses), 0)::bigint FROM invites WHERE org_id = $1 AND expires > now_ms() AND uses > 0 AND (email IS NULL OR NOT EXISTS (SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND NOT m.visitor AND lower(u.email) = lower(invites.email)))").bind(org).fetch_one(db).await?) }
+/// How many places a team has, and how many are taken.
+pub async fn places(db: &sqlx::PgPool, org: &str) -> Result<(i64, i64), Fail> { Ok((sqlx::query_scalar(SEATS).bind(org).bind(FREE).bind(GRACE).fetch_one(db).await?, sqlx::query_scalar(TAKEN).bind(org).fetch_one(db).await?)) }
 /// What a team has, for the people in it.
 pub async fn show(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
     let (org, role) = org_role(&app, &who, &s, false).await?;
-    let seats: i64 = sqlx::query_scalar(SEATS).bind(&org).bind(FREE).bind(GRACE).fetch_one(&app.db).await?;
-    let taken: i64 = sqlx::query_scalar(TAKEN).bind(&org).fetch_one(&app.db).await?;
+    let (seats, taken) = places(&app.db, &org).await?;
     let list = crate::rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT id, holder, seats, issued, expires, ended, CASE WHEN $2 THEN key END key FROM licences WHERE org_id = $1 ORDER BY issued DESC) x", &org, role == "owner");
-    let order = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT seats, at, state FROM licence_orders WHERE org_id = $1 ORDER BY at DESC LIMIT 1) x", &org);
+    let order = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT number, seats, at, state, price::float8 price, paid FROM licence_orders WHERE org_id = $1 ORDER BY at DESC LIMIT 1) x", &org);
     let pay: String = sqlx::query_scalar("SELECT pay FROM server_settings WHERE id = 1").fetch_one(&app.db).await?;
-    Ok(Json(json!({ "free": FREE, "seats": seats, "taken": taken, "licences": list, "order": order, "sells": app.set.sells, "pay": pay, "owner": role == "owner" })))
+    Ok(Json(json!({ "free": FREE, "seats": seats, "taken": taken, "invited": invited(&app.db, &org).await?, "price": PRICE, "upTo": UP_TO, "card": app.set.sells && card(), "licences": list, "order": order, "sells": app.set.sells, "pay": pay, "owner": role == "owner" })))
 }
 /// An owner adds a key they were given.
 pub async fn add(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Json<Value>) -> Out {
@@ -73,19 +83,37 @@ pub async fn put(tx: &mut sqlx::PgConnection, org: &str, l: &Licence, key: &str,
     if n == 0 { return fail(409, "This licence is already used by a team on this server, or was ended. One licence is for one team."); }
     Ok(())
 }
-/// Asks whoever runs this server for a licence.
+/// Asks for a licence. The buyer gets a number, the price and what happens next, on the page and by email.
 pub async fn ask(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Json<Value>) -> Out {
     who.person()?;
     let (org, role) = org_role(&app, &who, &s, true).await?;
     if role != "owner" { return fail(403, "Only an owner can ask for a licence."); }
     if !app.set.sells { return fail(409, "Licences are not sold on this server. Get a key on the Counterpart website, then add it here."); }
     app.limit(format!("licence {}", who.user), 10.0, 4.0)?;
-    let seats = j["seats"].as_i64().unwrap_or(10).clamp(3, 10_000) as i32;
-    let n = run!(&app.db, "INSERT INTO licence_orders (id, org_id, user_id, seats, note) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (org_id) WHERE state = 'open' DO NOTHING", new_id(), &org, &who.user, seats, text(&j, "note", 300));
-    if n == 0 { return fail(409, "You already asked. Whoever runs this server will answer."); }
+    let seats = j["seats"].as_i64().unwrap_or(UP_TO as i64);
+    if !(1..=500).contains(&seats) { return fail(400, "Pick between 5 and 500 people. For more, write to us."); }
+    let seats = (seats as i32).max(UP_TO); let fixed = seats == UP_TO;
+    let number: Option<i64> = sqlx::query_scalar("INSERT INTO licence_orders (id, org_id, user_id, seats, note, price) VALUES ($1, $2, $3, $4, $5, $6::float8::numeric) ON CONFLICT (org_id) WHERE state = 'open' DO NOTHING RETURNING number").bind(new_id()).bind(&org).bind(&who.user).bind(seats).bind(text(&j, "note", 300)).bind(fixed.then_some(PRICE)).fetch_optional(&app.db).await?;
+    let Some(number) = number else { return fail(409, "There is already an open order for this team. Cancel it first if you want to change it.") };
     audit(&app.db, &org, None, &who.user, "licence.asked", &format!("{seats} people")).await?;
     announce(&app.db, "server", "licences").await?;
-    if let Some(to) = mail::orders() { mail::send(&app, mail::Letter { to, subject: format!("A team asks for a licence for {seats} people"), title: "A new licence order".into(), lines: vec![format!("The team {s} asks for a licence for {seats} people.")], button: Some(("Open the control room".into(), format!("{}/control/licences", app.set.public_url))), small: "Sent to whoever runs this server.".into() }); }
+    let card = card() && fixed;
+    // Somebody who pays by card gets one email, when it worked. Everybody else hears now what comes next.
+    if !card {
+        let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1").bind(&who.user).fetch_one(&app.db).await?;
+        let price = if fixed { format!("The price is ${PRICE:.0}, paid once for the whole team.") } else { "We work out a price for a team of this size and send it to you. You decide after that.".into() };
+        mail::send(&app, mail::Letter { to: email, subject: format!("We have your order {number}"), title: format!("Order {number}: a licence for {seats} people"), lines: vec![price, "A person answers by email, usually within two working days, and says how to pay. Nothing is charged before that.".into(), "You can see the state of the order, or cancel it, on the page below.".into()], button: Some(("Open the order".into(), format!("{}/org/{s}/licence", app.set.public_url))), small: "You got this email because you asked for a licence for this team.".into() });
+        if let Some(to) = mail::orders() { mail::send(&app, mail::Letter { to, subject: format!("Order {number}: a licence for {seats} people"), title: "A new licence order".into(), lines: vec![format!("The team {s} asks for a licence for {seats} people. They were told to expect an answer within two working days.")], button: Some(("Open the control room".into(), format!("{}/control/licences", app.set.public_url))), small: "Sent to whoever runs this server.".into() }); }
+    }
+    Ok(Json(json!({ "ok": true, "number": number, "card": card })))
+}
+pub async fn cancel(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
+    who.person()?;
+    let (org, role) = org_role(&app, &who, &s, true).await?;
+    if role != "owner" { return fail(403, "Only an owner can cancel an order."); }
+    if run!(&app.db, "UPDATE licence_orders SET state = 'cancelled' WHERE org_id = $1 AND state = 'open'", &org) == 0 { return fail(409, "There is no open order."); }
+    audit(&app.db, &org, None, &who.user, "licence.cancelled", "").await?;
+    announce(&app.db, "server", "licences").await?;
     Ok(Json(json!({ "ok": true })))
 }
 

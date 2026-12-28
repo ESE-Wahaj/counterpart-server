@@ -44,7 +44,7 @@ pub async fn show(State(app): St, who: Caller, Path((p, n)): Path<(String, i32)>
 }
 pub async fn create(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     let room = enter(&app, &who, &p, Role::Read, "requests").await?;
-    room.open()?;
+    room.open()?; room.builds()?;
     app.limit(format!("goal {} {p}", who.user), 10.0, 5.0)?;
     let (title, need) = (text(&j, "title", 160), text(&j, "need", 12_000));
     if title.is_empty() || need.is_empty() { return fail(400, "Say what you want to reach."); }

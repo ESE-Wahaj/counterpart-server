@@ -117,33 +117,48 @@ pub async fn find(State(app): St, who: Caller, Path(p): Path<String>, Query(q): 
     let asked: Vec<Value> = open.into_iter().filter(|(_, t, _)| analyze::score(&want, t, "", "", false) >= 1.4).take(5).map(|(n, t, s)| json!({ "id": n, "title": t, "state": s })).collect();
     Ok(Json(json!({ "code": lookup(&app.db, &p, q, 8).await?, "requests": if who.may("requests") { asked } else { vec![] } })))
 }
+/// Notes that answer a question, best first. One matching word is enough to look at a note, and how much of the question it covers decides whether it is shown.
+pub async fn remembered(db: &sqlx::PgPool, p: &str, q: &str, most: usize) -> Result<Vec<Value>, Fail> {
+    let want = analyze::asked(q);
+    let words = want.iter().flat_map(|w| std::iter::once(w.clone()).chain(analyze::near(w).map(str::to_string))).map(|w| format!("'{}':*", w.replace(['\'', '\\'], ""))).collect::<Vec<_>>().join(" | ");
+    let like = format!("%{}%", q.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+    let found = rows!(db, "SELECT jsonb_build_object('number', number, 'kind', kind, 'state', state, 'title', title, 'body', left(body, 20000), 'preview', left(body, 120), 'exact', title ILIKE $2 OR words @@ plainto_tsquery('simple', $4)) FROM notes WHERE project_id = $1 AND (title ILIKE $2 OR ($3 <> '' AND words @@ nullif($3, '')::tsquery)) ORDER BY title ILIKE $2 DESC, ts_rank(words, nullif($3, '')::tsquery) DESC NULLS LAST, updated DESC LIMIT 200", p, &like, &words, q);
+    let mut v: Vec<(f64, Value)> = found.into_iter().map(|n| (analyze::fits(&want, n["title"].as_str().unwrap_or(""), n["body"].as_str().unwrap_or("")) + if n["exact"] == true { 2.0 } else { 0.0 } - if n["state"] == "retired" { 0.5 } else { 0.0 }, n)).filter(|n| n.0 >= 0.45).collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0)); v.truncate(most);
+    Ok(v.into_iter().map(|(_, mut n)| { n.as_object_mut().unwrap().remove("body"); n }).collect())
+}
 /// One box that finds files, code, notes and requests.
 pub async fn search(State(app): St, who: Caller, Path(p): Path<String>, Query(q): Query<HashMap<String, String>>) -> Out {
-    enter(&app, &who, &p, Role::Read, "code:read").await?;
+    // Each kind of result needs its own permission, so an agent that may only read notes can still look for one.
+    enter(&app, &who, &p, Role::Read, who.reads()).await?;
     let q = q.get("q").map_or("", |s| s).trim().chars().take(200).collect::<String>();
     if q.is_empty() { return Ok(Json(json!([]))); }
     let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let mut out = rows!(&app.db, "SELECT jsonb_build_object('kind', 'file', 'id', 'f:' || path, 'title', path) FROM tree WHERE project_id = $1 AND path ILIKE $2 ORDER BY length(path) LIMIT 12", &p, &like);
-    if who.may("notes") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', kind, 'id', 'n:' || number, 'title', title, 'detail', left(body, 120)) FROM notes WHERE project_id = $1 AND (title ILIKE $2 OR words @@ plainto_tsquery('simple', $3)) ORDER BY title ILIKE $2 DESC, updated DESC LIMIT 8", &p, &like, &q)); }
+    let see_code = who.may("code:read");
+    let mut out = if !see_code { vec![] } else { rows!(&app.db, "SELECT jsonb_build_object('kind', 'file', 'id', 'f:' || path, 'title', path) FROM tree WHERE project_id = $1 AND path ILIKE $2 ORDER BY length(path) LIMIT 12", &p, &like) };
+    if who.may("notes") { out.extend(remembered(&app.db, &p, &q, 8).await?.into_iter().map(|n| json!({ "kind": n["kind"], "id": format!("n:{}", n["number"]), "title": n["title"], "detail": if n["state"] == "accepted" { n["preview"].as_str().unwrap_or("").to_string() } else { format!("{}: {}", n["state"].as_str().unwrap_or(""), n["preview"].as_str().unwrap_or("")) } }))); }
     if who.may("notes") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'chat', 'id', 'h:' || c.number, 'title', c.title, 'detail', u.name || ' with ' || c.agent) FROM chats c JOIN users u ON u.id = c.user_id WHERE c.project_id = $1 AND (c.shared OR c.user_id = $4) AND (c.title ILIKE $2 OR EXISTS (SELECT 1 FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND l.words @@ plainto_tsquery('simple', $3))) ORDER BY c.updated DESC LIMIT 5", &p, &like, &q, &who.user)); }
     if who.may("requests") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'request', 'id', 'r:' || number, 'title', title, 'detail', '#' || number || ' ' || state) FROM requests WHERE project_id = $1 AND (title ILIKE $2 OR '#' || number = $3) ORDER BY number DESC LIMIT 8", &p, &like, &q)); }
-    for f in lookup(&app.db, &p, &q, 10).await? { let (k, n, file) = (f["kind"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""), f["file"].as_str().unwrap_or("")); out.push(json!({ "kind": k, "id": if k == "route" { format!("c:{file}:{n}") } else { format!("f:{file}") }, "title": n, "detail": format!("{file}:{}", f["line"]), "line": f["line"] })); }
+    if see_code { for f in lookup(&app.db, &p, &q, 10).await? { let (k, n, file) = (f["kind"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""), f["file"].as_str().unwrap_or("")); out.push(json!({ "kind": k, "id": if k == "route" { format!("c:{file}:{n}") } else { format!("f:{file}") }, "title": n, "detail": format!("{file}:{}", f["line"]), "line": f["line"] })); } }
     Ok(Json(json!(out)))
 }
 
 pub async fn brief(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
-    enter(&app, &who, &p, Role::Read, "requests").await?;
+    enter(&app, &who, &p, Role::Read, who.reads()).await?;
     let db = &app.db;
     let (members, promises, secrets) = tokio::try_join!(teams::members(db, &p), requests::promises(db, &p), notes::secrets(db, &p))?;
     let routes = routes(db, &p, &promises).await?;
     let (name, about, head, org): (String, String, Option<i32>, String) = sqlx::query_as("SELECT p.name, p.about, p.head, o.slug FROM projects p JOIN orgs o ON o.id = p.org_id WHERE p.id = $1").bind(&p).fetch_one(db).await?;
-    let open = rows!(db, "SELECT to_jsonb(x) FROM (SELECT number id, title, need, requester, assignee, state FROM requests WHERE project_id = $1 AND state NOT IN ('accepted','declined','cancelled') ORDER BY number DESC LIMIT 40) x", &p);
-    let decisions = rows!(db, "SELECT to_jsonb(x) FROM (SELECT number, title, left(body, 2000) body, author, coalesce((SELECT jsonb_agg(target) FROM note_links l WHERE l.project_id = $1 AND l.note = n.number), '[]') files FROM notes n WHERE project_id = $1 AND kind = 'decision' ORDER BY updated DESC LIMIT 30) x", &p);
+    let open = if !who.may("requests") { vec![] } else { rows!(db, "SELECT to_jsonb(x) FROM (SELECT number id, title, need, requester, assignee, state FROM requests WHERE project_id = $1 AND state NOT IN ('accepted','declined','cancelled') ORDER BY number DESC LIMIT 40) x", &p) };
+    let decisions = rows!(db, "SELECT to_jsonb(x) FROM (SELECT number, title, left(body, 2000) body, author, coalesce((SELECT jsonb_agg(target) FROM note_links l WHERE l.project_id = $1 AND l.note = n.number), '[]') files, review_by < now_ms() \"reviewDue\" FROM notes n WHERE project_id = $1 AND kind = 'decision' AND state = 'accepted' ORDER BY pinned DESC, updated DESC LIMIT 60) x", &p);
     let handoffs = rows!(db, "SELECT to_jsonb(x) FROM (SELECT n.number, n.title, left(n.body, 4000) body, u.name author, n.updated FROM notes n JOIN users u ON u.id = n.author WHERE n.project_id = $1 AND n.kind = 'handoff' ORDER BY n.updated DESC LIMIT 5) x", &p);
-    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM notes WHERE project_id = $1 AND kind = 'note' ORDER BY updated DESC LIMIT 60").bind(&p).fetch_all(db).await?;
+    let pinned = if who.may("notes") { rows!(db, "SELECT to_jsonb(x) FROM (SELECT number, title, left(body, 4000) body FROM notes WHERE project_id = $1 AND pinned AND kind = 'note' ORDER BY updated DESC LIMIT 10) x", &p) } else { vec![] };
+    let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM notes WHERE project_id = $1 AND kind = 'note' ORDER BY pinned DESC, updated DESC LIMIT 60").bind(&p).fetch_all(db).await?;
     let env: Vec<String> = sqlx::query_scalar("SELECT DISTINCT name FROM symbols WHERE project_id = $1 AND kind = 'env' ORDER BY name LIMIT 200").bind(&p).fetch_all(db).await?;
     let (decisions, handoffs, titles) = if who.may("notes") { (decisions, handoffs, titles) } else { Default::default() };
     let (routes, env) = if who.may("code:read") { (routes, env) } else { Default::default() };
-    Ok(Json(json!({ "project": name, "about": about, "org": org, "version": head, "members": members, "requests": open, "decisions": decisions, "handoffs": handoffs, "notes": titles, "promises": promises, "secrets": secrets, "env": env,
+    // Kept apart, because a promise that is checked on a running app has nothing to do with sharing code.
+    let (elsewhere, promises): (Vec<Value>, Vec<Value>) = promises.into_iter().partition(|r| r["staging"] == true);
+    Ok(Json(json!({ "pinned": pinned, "stagingPromises": elsewhere, "project": name, "about": about, "org": org, "version": head, "members": members, "requests": open, "decisions": decisions, "handoffs": handoffs, "notes": titles, "promises": promises, "secrets": secrets, "env": env,
         "routes": routes.iter().take(200).map(|r| json!({ "name": r.name, "file": r.path, "line": r.line })).collect::<Vec<_>>() })))
 }

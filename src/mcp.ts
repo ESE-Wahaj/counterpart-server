@@ -12,6 +12,7 @@ import { Workspace } from "./client/workspace.ts";
 const INSTRUCTIONS = `This project is shared with teammates who use their own AI. Counterpart keeps everyone's code current, lets you get things from their side, and keeps shared memory that every person and agent can read.
 
 - Call project_brief when you start. It has the decisions, handoffs, routes and what teammates are doing.
+- get_context also lists team_decisions: the rules of this team. They hold for every task, also when they seem to be about something else. Read one in full with read_note before you do anything it could touch. A decision you write or change is a proposal: it counts once a person accepts it in the app, so tell the user.
 - Before planning a change, call get_context with the task in plain words. It returns the decisions, code, earlier work and promises that touch it.
 - Before editing, call start_work with what you will do and which files. It says who is already there, and holds sharing until you call finish_work, so nobody receives half-finished code. Always call finish_work when done.
 - When you need something from another part of the project (an endpoint, function, screen or key), call find_in_project first. It reads the real shared code, and open requests.
@@ -27,10 +28,11 @@ const INSTRUCTIONS = `This project is shared with teammates who use their own AI
 export async function startMcp(root: string) {
   const local = loadLocal(root);
   const api = new Api(local), session = `mcp-${process.pid}`;
-  const setup = await api.get<{ say: string; tools: { name: string; on: boolean }[] }>("mcp").catch(() => ({ say: "", tools: [] }));
-  const server = new McpServer({ name: "counterpart", version: JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version }, { instructions: setup.say ? `${INSTRUCTIONS}\n\nThe admins of this project add:\n${setup.say}` : INSTRUCTIONS });
+  const setup: { say: string; mode?: string; guide?: string; tools: { name: string; on: boolean }[] } = await api.get("mcp").catch(() => ({ say: "", tools: [] }));
+  const server = new McpServer({ name: "counterpart", version: JSON.parse(readFileSync(new URL(import.meta.url.endsWith("/cli.js") ? "package.json" : "../package.json", import.meta.url), "utf8")).version }, { instructions: setup.mode === "notes" && setup.guide ? setup.guide : setup.say ? `${INSTRUCTIONS}\n\nThe admins of this project add:\n${setup.say}` : INSTRUCTIONS });
   // The same switches as on the project's MCP page. Two tools here do what "search" does there.
   const off = new Set<string>(setup.tools.filter((t) => !t.on).flatMap((t) => (t.name === "search" ? ["find_in_project", "search_notes"] : [t.name])));
+  if (setup.mode === "notes") for (const t of ["find_in_project", "ask_for_secret", "share_now"]) off.add(t);
   const add = server.registerTool.bind(server); server.registerTool = ((name: string, ...rest: unknown[]) => { const t = (add as any)(name, ...rest); if (off.has(name)) t.disable(); return t; }) as typeof server.registerTool;
   const reply = async (work: () => Promise<unknown>) => {
     try { const v = await work(); return { content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] }; }
@@ -62,8 +64,9 @@ export async function startMcp(root: string) {
         new_since_your_last_brief: news.filter((s) => s.author !== local.user).map((s) => ({ version: s.id, by: s.authorName, what: s.message, files: s.files })),
         questions_for_you: b.requests.filter((r: any) => r.state === "question" && r.requester === local.user).map((r: any) => ({ id: r.id, title: r.title, need_and_question: r.need })),
         waiting_for_your_user: b.requests.filter((r: any) => r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))).map((r: any) => ({ id: r.id, title: r.title, what: "Only the user can approve it, in the app. Tell them.", open: `${local.server}/${local.org}/${local.slug}/requests/${r.id}` })),
-        must_keep_working: b.promises.map((p: any) => ({ id: p.id, title: p.title, relied_on_by: who.get(p.requester), calls: p.contract.map((c: any) => `${c.method} ${c.path} -> ${c.expect.status}`) })),
-        decisions: b.decisions.map((d: any) => ({ title: d.title, why: d.body, about: d.files, by: who.get(d.author) })),
+        read_first: b.pinned?.length ? b.pinned : undefined,
+        must_keep_working: [...b.promises, ...(b.stagingPromises ?? [])].map((p: any) => ({ works_on_staging: p.works ?? undefined, id: p.id, title: p.title, relied_on_by: who.get(p.requester), calls: p.contract.map((c: any) => `${c.method} ${c.path} -> ${c.expect.status}`) })),
+        decisions: b.decisions.map((d: any) => ({ title: d.title, why: d.body, about: d.files, by: who.get(d.author), to_be_reviewed: d.reviewDue || undefined })),
         handoffs: b.handoffs.map((h: any) => ({ title: h.title, by: h.author, body: h.body })), other_notes: b.notes,
         routes: b.routes, environment_variables: b.env,
         secrets: b.secrets.map((s: any) => ({ name: s.name, you_can_use_it: s.access.some((a: any) => a.member === local.user && a.granted), owner: who.get(s.owner) })),
@@ -148,14 +151,16 @@ export async function startMcp(root: string) {
     ({ number, from }) => reply(async () => { const c = await api.get(`chats/${number}?from=${from ?? 0}`); return { title: c.title, by: c.author, with: c.agent, versions: c.versions, requests: c.requests, lines: c.lines, text: c.said.map((l: any) => `${l.who}: ${l.text}`).join("\n") }; }));
 
   server.registerTool("read_note", { description: "Read one note in full, with what links to it.", inputSchema: { title: z.string() }, annotations: { readOnlyHint: true } },
-    ({ title }) => reply(async () => { const n = await note(title); if (!n) throw new Error(`No note called "${title}".`); return { title: n.title, kind: n.kind, by: n.author, updated: new Date(n.updated).toISOString(), body: n.body, linked_from: n.backlinks.map((b: any) => b.title) }; }));
+    ({ title }) => reply(async () => { const n = await note(title); if (!n) throw new Error(`No note called "${title}".`); return { title: n.title, kind: n.kind, state: n.state, edition: n.edition, links_to_nothing: n.missing?.length ? n.missing : undefined, by: n.author, updated: new Date(n.updated).toISOString(), body: n.body, linked_from: n.backlinks.map((b: any) => b.title) }; }));
 
-  server.registerTool("write_note", { description: "Save something teammates and their AIs should know. Use kind decision for a choice and its reason, handoff for unfinished work someone else may continue. If the title exists, set mode to add or replace.", inputSchema: { title: z.string(), body: z.string().describe("Markdown. Link with [[note title]], [[path/to/file]] or [[#12]]."), kind: z.enum(["note", "decision", "handoff"]).optional(), mode: z.enum(["create", "add", "replace"]).optional() } },
-    ({ title, body, kind, mode }) => reply(async () => {
+  server.registerTool("write_note", { description: "Save something teammates and their AIs should know. Use kind decision for a choice and its reason (a person accepts it first), handoff for unfinished work someone else may continue. If the title exists, set mode to add or replace.", inputSchema: { title: z.string(), body: z.string().describe("Markdown. Link with [[note title]], [[path/to/file]] or [[#12]]."), kind: z.enum(["note", "decision", "handoff"]).optional(), mode: z.enum(["create", "add", "replace"]).optional(), edition: z.number().int().optional().describe("Needed with replace: the edition read_note gave you, so nobody's newer text is lost") } },
+    ({ title, body, kind, mode, edition }) => reply(async () => {
       const old = await note(title);
       if (old && (mode ?? "create") === "create") throw new Error("There is already a note with this title. Read it, then call again with mode add or replace.");
-      await api.post("notes", { title, kind: kind ?? old?.kind ?? "note", body: old && mode === "add" ? `${old.body.trimEnd()}\n\n${body}` : body, ...(old ? { number: old.number, edition: old.edition } : {}) });
-      return "Saved for everyone.";
+      if (old && mode === "replace" && edition !== old.edition) throw new Error("Read the note with read_note first, and give its edition. That way you never overwrite something you have not seen.");
+      const r = await api.post("notes", { title, kind: kind ?? old?.kind ?? "note", body: old && mode === "add" ? `${old.body.trimEnd()}\n\n${body}` : body, ...(old ? { number: old.number, edition: old.edition } : {}) });
+      const lost = r.missing?.length ? ` These links lead to nothing: ${r.missing.join(", ")}. Correct them, or write what they should lead to.` : "", at = `${local.server}/${local.org}/${local.slug}/notes/${r.number}`;
+      return (r.waits ? `Saved as a proposal. No agent follows it until a person accepts it here: ${at}` : `Saved for everyone: ${at}`) + lost;
     }));
 
   server.registerTool("ask_for_secret", { description: "Ask a secret's owner for permission to use it. You never see the value.", inputSchema: { name: z.string() } },

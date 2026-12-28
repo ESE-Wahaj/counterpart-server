@@ -3,7 +3,7 @@
 Connect a repository, and code flows both ways. Everything works without GitHub too.
 
 > [!NOTE]
-> This was tested with a stand-in that follows GitHub's rules, not yet with the real GitHub.
+> The way with an access token was tested with the real GitHub: code coming in, pull requests, merging, pushing, and the copy of the notes. The GitHub App and its instant news were tested only with a stand-in that follows GitHub's rules.
 
 ## Connect
 

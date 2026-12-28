@@ -195,7 +195,7 @@ test("a secret opens only on computers it was given to, and changing it withdraw
 });
 test("notes link to each other, survive renames, and never overwrite silently", async (c) => {
   const { web, app, ask } = await three(c); await ask();
-  const one = await web.api.post("notes", { title: "Payments", body: "We use Stripe. See [[Refunds]], [[a.js]] and [[#1]].", kind: "decision" });
+  const one = await web.browser.post("notes", { title: "Payments", body: "We use Stripe. See [[Refunds]], [[a.js]] and [[#1]].", kind: "decision" });
   const two = await app.api.post("notes", { title: "Refunds", body: "Later." });
   assert.deepEqual((await app.api.get(`notes/${two.number}`)).backlinks.map((b: any) => b.title), ["Payments"]);
   await app.api.post("notes", { number: two.number, edition: 1, title: "Refund rules", body: "Within 14 days." });

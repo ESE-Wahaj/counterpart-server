@@ -67,5 +67,5 @@ Without Docker, run `npm run build` and start the server again.
 Each person installs the program again from the server, then restarts `counterpart start`:
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 ```

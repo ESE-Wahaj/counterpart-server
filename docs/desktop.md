@@ -112,7 +112,7 @@ claude mcp add --transport http counterpart http://127.0.0.1:4757/mcp/team/proje
 Or link your project folder, so it stays in step and your agent can build for teammates. It needs Node and Git:
 
 ```
-npm install -g http://127.0.0.1:4757/counterpart.tgz
+npm install -g --allow-remote=root http://127.0.0.1:4757/counterpart.tgz
 counterpart setup http://127.0.0.1:4757/team/project
 ```
 

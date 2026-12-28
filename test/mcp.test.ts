@@ -11,7 +11,7 @@ let w: Awaited<ReturnType<typeof world>>, ali: any, sara: any, token = "";
 before(async () => {
   w = await world(); ali = await w.person("Ali", "web"); sara = await w.person("Sara", "mobile");
   write(ali.root, { "src/shop.js": `import { db } from "./db.js";\napp.post("/orders", placeOrder);\n`, "src/db.js": "export const db = 1;\n" }); await ali.ws.publish("Start", pass);
-  await ali.api.post("notes", { title: "Orders", kind: "decision", body: "Orders are never deleted. [[src/shop.js]]" });
+  await ali.browser.post("notes", { title: "Orders", kind: "decision", body: "Orders are never deleted. [[src/shop.js]]" });
   token = (await ali.browser.post("tokens", { name: "agent", scopes: ["code:read", "requests", "notes", "production"] })).token;
 });
 after(() => w.end());

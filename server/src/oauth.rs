@@ -1,13 +1,17 @@
 //! Sign-in for AI apps (OAuth 2.1 with PKCE), so an agent connects by address and a person says yes in their browser.
-use crate::{base::*, run, teams::SCOPES};
+use crate::{base::*, mail, outside::is_public, run, teams::SCOPES};
 use axum::{Form, Json, extract::{Path, State}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Response}};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, net::IpAddr, time::Duration};
+use std::{collections::HashMap, time::Duration};
 
 const ACCESS_MS: i64 = 3_600_000;
-const REFRESH_MS: i64 = 60 * 86_400_000;
+/// A connection that nobody uses for this long ends by itself.
+const IDLE_MS: i64 = 14 * 86_400_000;
+/// How long a connection may last, in days. The person picks one when they let the agent in.
+const DAYS: [i64; 4] = [1, 7, 30, 90];
+const REUSE_MS: i64 = 60_000;
 
 pub async fn resource(State(app): St, path: Option<Path<String>>) -> Json<Value> {
     let at = path.map_or("/mcp".to_string(), |Path(p)| format!("/{}", p.trim_matches('/')));
@@ -19,6 +23,7 @@ pub async fn server(State(app): St) -> Json<Value> {
         "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"], "token_endpoint_auth_methods_supported": ["none"], "code_challenge_methods_supported": ["S256"], "scopes_supported": ["code:read", "requests", "notes", "production"],
         "client_id_metadata_document_supported": app.set.client_documents, "authorization_response_iss_parameter_supported": true }))
 }
+fn plainly(s: &str) -> &str { match s { "code:read" => "read the code", "code:write" => "share code", "requests" => "see and make requests", "notes" => "read and write notes", "production" => "see production", s => s } }
 fn bad(code: &str, why: &str) -> Response { (StatusCode::BAD_REQUEST, Json(json!({ "error": code, "error_description": why }))).into_response() }
 
 /// Only this computer, or an https address. Anything else could hand the sign-in to someone listening.
@@ -43,12 +48,6 @@ pub async fn register(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Res
     Ok((StatusCode::CREATED, Json(json!({ "client_id": id, "client_id_issued_at": now() / 1000, "client_name": name, "redirect_uris": redirects, "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none" }))).into_response())
 }
 
-fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(a) => { let o = a.octets(); !(a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_broadcast() || a.is_multicast() || a.is_documentation() || o[0] == 0 || o[0] >= 240 || (o[0] == 100 && (64..128).contains(&o[1])) || (o[0] == 192 && o[1] == 0 && o[2] == 0) || (o[0] == 198 && (18..20).contains(&o[1]))) }
-        IpAddr::V6(a) => a.to_ipv4_mapped().map_or_else(|| (a.segments()[0] & 0xe000) == 0x2000 && a.segments()[0] != 0x2002 && !(a.segments()[0] == 0x2001 && a.segments()[1] == 0) , |v4| is_public(IpAddr::V4(v4))),
-    }
-}
 /// Reads an app's own description from its https address. The address comes from a stranger, so it may never lead into our own network.
 async fn document(app: &App, id: &str) -> Option<(String, Vec<String>)> {
     let u = reqwest::Url::parse(id).ok().filter(|u| u.scheme() == "https" && u.path() != "/" && u.username().is_empty() && u.fragment().is_none() && u.port().is_none())?;
@@ -100,10 +99,18 @@ pub async fn answer(State(app): St, who: Caller, Json(q): Json<Value>) -> Out {
         if scopes.is_empty() { return fail(400, "Allow at least one thing, or refuse."); }
         let room = enter(&app, &who, project, if scopes.iter().any(|s| s == "code:write") { Role::Write } else { Role::Read }, "").await?;
         if let Some((o, p)) = &a.place { if !crate::vault::lives_at(&app.db, project, o, p).await? { return fail(400, "The app asked for a different project."); } }
+        // The app's own name is the same on every computer, so the person says which one this is.
+        let label = match text(&q, "name", 80) { n if n.is_empty() => a.name.clone(), n => n };
         let code = random(32);
         run!(&app.db, "DELETE FROM oauth_codes WHERE expires < now_ms()");
-        run!(&app.db, "INSERT INTO oauth_codes VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)", sha(&code), &a.client, &a.name, &a.redirect, &a.challenge, &who.user, project, &scopes, now() + 120_000);
-        audit(&app.db, &room.org, Some(project), &who.user, "app.connected", &format!("{}: {}", a.name, scopes.join(", "))).await?;
+        let days = q["days"].as_i64().filter(|d| DAYS.contains(d)).unwrap_or(30);
+        run!(&app.db, "INSERT INTO oauth_codes (hash, client, client_name, redirect, challenge, user_id, project_id, scopes, expires, ends) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)", sha(&code), &a.client, &label, &a.redirect, &a.challenge, &who.user, project, &scopes, now() + 120_000, now() + days * 86_400_000);
+        audit(&app.db, &room.org, Some(project), &who.user, "app.connected", &format!("{label}: {}", scopes.join(", "))).await?;
+        // Whoever took over a browser could let an agent in without a sound. The owner of the account hears about it.
+        if mail::on() && app.limit(format!("connected {}", who.user), 6.0, 0.01).is_ok() {
+            let (email, place): (String, String) = sqlx::query_as("SELECT u.email, p.name FROM users u, projects p WHERE u.id = $1 AND p.id = $2").bind(&who.user).bind(project).fetch_one(&app.db).await?;
+            mail::send(&app, mail::Letter { to: email, subject: "An AI agent was connected to your account".into(), title: "An AI agent was connected".into(), lines: vec![format!("{} can now work in {} for you, for up to {days} {}. It may: {}.", mail::named(&label), match mail::named(&place) { p if p == "Someone" => "one of your projects".to_string(), p => p }, if days == 1 { "day" } else { "days" }, scopes.iter().map(|s| plainly(s)).collect::<Vec<_>>().join(", ")), "If this was you, there is nothing to do. If not, end it on the page below and change your password.".into()], button: Some(("See what is connected".into(), format!("{}/account", app.set.public_url))), small: "It can never approve anything, manage people or open secrets.".into() });
+        }
         to.query_pairs_mut().append_pair("code", &code);
     } else { to.query_pairs_mut().append_pair("error", "access_denied"); }
     if !a.state.is_empty() { to.query_pairs_mut().append_pair("state", &a.state); }
@@ -119,16 +126,26 @@ pub async fn token(State(app): St, h: HeaderMap, Form(f): Form<HashMap<String, S
     match get("grant_type") {
         "authorization_code" => {
             // Deleted as it is read, so a code works once even if two calls arrive together.
-            let row: Option<(String, String, String, String, String, String, Vec<String>)> = sqlx::query_as("DELETE FROM oauth_codes WHERE hash = $1 AND expires > now_ms() RETURNING client, client_name, redirect, challenge, user_id, project_id, scopes").bind(sha(get("code"))).fetch_optional(&app.db).await?;
-            let Some((client, name, redirect, challenge, user, project, scopes)) = row else { return Ok(bad("invalid_grant", "This code was already used or has expired.")) };
+            let row: Option<(String, String, String, String, String, String, Vec<String>, i64)> = sqlx::query_as("DELETE FROM oauth_codes WHERE hash = $1 AND expires > now_ms() RETURNING client, client_name, redirect, challenge, user_id, project_id, scopes, coalesce(ends, now_ms() + 2592000000)").bind(sha(get("code"))).fetch_optional(&app.db).await?;
+            let Some((client, name, redirect, challenge, user, project, scopes, ends)) = row else { return Ok(bad("invalid_grant", "This code was already used or has expired.")) };
             if client != get("client_id") || redirect != get("redirect_uri") || URL_SAFE_NO_PAD.encode(Sha256::digest(get("code_verifier"))) != challenge { return Ok(bad("invalid_grant", "This code belongs to a different sign-in.")); }
-            run!(&app.db, "INSERT INTO tokens (id, hash, kind, user_id, project_id, name, scopes, expires, client, refresh, refresh_until) VALUES ($1, $2, 'access', $3, $4, $5, $6, $7, $8, $9, $10)", new_id(), sha(&access), user, &project, name, &scopes, now() + ACCESS_MS, client, sha(&refresh), now() + REFRESH_MS);
+            run!(&app.db, "INSERT INTO tokens (id, hash, kind, user_id, project_id, name, scopes, expires, client, refresh, refresh_until, ends) VALUES ($1, $2, 'access', $3, $4, $5, $6, least($7, $11), $8, $9, least($10, $11), $11)", new_id(), sha(&access), user, &project, name, &scopes, now() + ACCESS_MS, client, sha(&refresh), now() + IDLE_MS, ends);
             announce(&app.db, &project, "people").await?;
             Ok(issued(&access, &refresh, &scopes))
         }
         "refresh_token" => {
-            let scopes: Option<Vec<String>> = sqlx::query_scalar("UPDATE tokens SET hash = $3, refresh = $4, expires = $5, refresh_until = $6 WHERE refresh = $1 AND client = $2 AND refresh_until > now_ms() RETURNING scopes").bind(sha(get("refresh_token"))).bind(get("client_id")).bind(sha(&access)).bind(sha(&refresh)).bind(now() + ACCESS_MS).bind(now() + REFRESH_MS).fetch_optional(&app.db).await?;
-            Ok(match scopes { Some(s) => issued(&access, &refresh, &s), None => bad("invalid_grant", "This sign-in has ended. Connect again.") })
+            let old = sha(get("refresh_token"));
+            let mut tx = app.db.begin().await?;
+            let row: Option<(String, Vec<String>)> = sqlx::query_as("UPDATE tokens SET hash = $3, refresh = $4, expires = least($5, ends), refresh_until = least($6, ends) WHERE refresh = $1 AND client = $2 AND refresh_until > now_ms() RETURNING id, scopes").bind(&old).bind(get("client_id")).bind(sha(&access)).bind(sha(&refresh)).bind(now() + ACCESS_MS).bind(now() + IDLE_MS).fetch_optional(&mut *tx).await?;
+            if let Some((id, _)) = &row { run!(&mut *tx, "INSERT INTO spent_refresh (hash, token) VALUES ($1, $2) ON CONFLICT DO NOTHING", &old, id); }
+            else {
+                // It was used before, so two programs hold it and one of them stole it. Nobody can tell which, so both lose it.
+                // An app that asked twice at once, or lost the answer, comes back within moments. That alone ends nothing.
+                let copied: Option<(String, String, String, String)> = sqlx::query_as("DELETE FROM tokens t USING spent_refresh s, projects p WHERE s.hash = $1 AND s.at < now_ms() - $2 AND t.id = s.token AND p.id = t.project_id RETURNING t.user_id, t.name, p.id, p.org_id").bind(&old).bind(REUSE_MS).fetch_optional(&mut *tx).await?;
+                if let Some((user, name, p, org)) = copied { audit(&mut *tx, &org, Some(&p), &user, "token.copied", &name).await?; announce(&mut *tx, &p, "mcp").await?; }
+            }
+            tx.commit().await?;
+            Ok(match row { Some((_, s)) => issued(&access, &refresh, &s), None => bad("invalid_grant", "This sign-in has ended. Connect again.") })
         }
         _ => Ok(bad("unsupported_grant_type", "Use authorization_code or refresh_token.")),
     }
@@ -148,10 +165,5 @@ mod tests {
         assert!(!fine_redirect("http://evil.example/callback") && !fine_redirect("javascript:alert(1)") && !fine_redirect("https://a@b.example/x") && !fine_redirect("http://localhost.evil.example/"));
         assert!(same_redirect("http://localhost/callback", "http://localhost:51234/callback"));
         assert!(!same_redirect("http://localhost/callback", "http://localhost:1/other") && !same_redirect("https://a.example/cb", "https://a.example:444/cb") && !same_redirect("http://localhost/callback", "http://127.0.0.1/callback"));
-    }
-    #[test]
-    fn app_descriptions_are_never_fetched_from_inside_our_network() {
-        for ip in ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "2002:7f00:1::"] { assert!(!is_public(ip.parse().unwrap()), "{ip}"); }
-        for ip in ["1.1.1.1", "140.82.112.3", "2606:4700::1111"] { assert!(is_public(ip.parse().unwrap()), "{ip}"); }
     }
 }

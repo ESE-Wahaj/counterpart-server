@@ -178,7 +178,7 @@ Her agent writes the request and adds an example of the answer the app expects. 
 
 ![The page that connects a GitHub repository](images/guide/25-github.jpg)
 
-**Your team grows.** Two people are free. For up to ten, open your team, then **Licence**. [Licence and price](licence.md)
+**Your team grows.** Four people are free. For up to ten, open your team, then **Licence**. [Licence and price](licence.md)
 
 ![The licence page with the free plan and the team plan](images/guide/26-licence.jpg)
 

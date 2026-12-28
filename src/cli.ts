@@ -12,12 +12,16 @@ import { Api, inspect } from "./client/api.ts";
 import { dataDir, findRoot, fingerprint, loadAccount, loadLocal, projectConfig, saveAccount, saveLocal, trustedConfig, type Local } from "./client/config.ts";
 import { hold } from "./client/daemon.ts";
 import { Workspace } from "./client/workspace.ts";
+import { byAddress, decisions, doctor, folderFor, invitation } from "./join.ts";
 
 const HELP = `Counterpart: ask for what you need, and only working code reaches you.
 
 Set up
+  counterpart join <invitation>  Join a project from the link a teammate sent: sign in, accept, connect every AI agent here.
+                                 --here uses this folder for the code. Otherwise it makes a new one when this one is in use.
   counterpart setup <address>    All of it in one go: sign in, connect this folder and every AI agent on this computer, start.
                                  The address is the one of your project, such as https://counter-part.org/team/shop
+  counterpart doctor             Checks everything that has to be right, and says how to correct it
   counterpart login [server]     Sign in on this computer, confirmed in your browser
   counterpart link [org/project] Connect this folder to a project
   counterpart start              Keep this folder in sync and handle requests
@@ -38,11 +42,19 @@ Day to day
 
 The project's memory
   counterpart vault save <folder>  Everything the team knows, as linked Markdown for Obsidian
-  counterpart vault add <folder>   Bring in Markdown notes you already have
+  counterpart vault add <folder> [--dry-run]   Bring in Markdown notes you already have. --dry-run only says what would happen
+
+Promises
+  counterpart promises           What must keep working, and whether it does
+  counterpart promises import <file> [--dry-run]   Add the calls of a Postman collection or OpenAPI file
+  counterpart promises check [--url https://staging.example.com] [--header "Name: value"] [--writes]
+      Calls a running copy of the app, without its code. Only calls that read, unless you add --writes.
+      On a build machine, without a folder: set COUNTERPART_PROJECT (the project's address) and COUNTERPART_TOKEN.
 
 While you wait
   counterpart standin [--port 4800] [--to http://127.0.0.1:3000]
       Answers calls you asked a teammate for, as agreed, until the real thing arrives.
+  counterpart decisions [--write]  Your team's decisions as text, or written into AGENTS.md for agents that are not connected
   counterpart report [--csv]     Times and results so far, measured from the record
 
 Secrets
@@ -90,7 +102,7 @@ function openBrowser(url: string) {
 
 const ask = (question: string) => new Promise<string>((done) => { const rl = createInterface({ input: process.stdin, output: process.stdout }); rl.question(question, (a) => { rl.close(); done(a.trim()); }); });
 
-async function login(server: string | undefined, print: string | undefined, noOpen: boolean | undefined, next = " Next, in a project folder: counterpart link") {
+async function login(server: string | undefined, print: string | undefined, noOpen: boolean | undefined, next = " Next, in a project folder: counterpart link", invite = "") {
   const old = loadAccount(), address = (server ?? old?.server ?? "http://127.0.0.1:4747").replace(/\/+$/, "");
   const url = new URL(address.includes("://") ? address : `https://${address}`);
   if (url.protocol === "http:" && !/^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(url.hostname)) throw new Error("Only a server on this computer may be used without encryption. Use its https address.");
@@ -107,7 +119,7 @@ async function login(server: string | undefined, print: string | undefined, noOp
     }
   }
   const at = { server: url.origin, ...(cert ? { cert } : {}) }, api = new Api(at);
-  const { deviceCode, userCode, url: page } = await api.post("/device", { name: hostname() });
+  const { deviceCode, userCode, url: plain } = await api.post("/device", { name: hostname() }), page = invite ? `${plain}&invite=${invite}` : plain;
   console.log(`Open ${page}\nand check that it shows this code: ${userCode}`);
   if (!noOpen) openBrowser(page);
   for (;;) {
@@ -130,7 +142,9 @@ async function setup(address: string | undefined, print: string | undefined, noO
   const works = linked && await new Api(linked).get("brief").then(() => true, (e) => { if (e.status === 401) return false; throw e; });
   if (works) attach(root, linked.projectName, linked.name); else if (!(await link(want, false))) return false;
   const local = loadLocal(root), config = projectConfig(root);
-  if (local.trusted !== fingerprint(config)) {
+  // Nothing to run means nothing to read. The question comes as soon as the project gets a command.
+  if (!Object.keys(config).length) saveLocal(root, { ...local, trusted: fingerprint(config) });
+  else if (local.trusted !== fingerprint(config)) {
     console.log(`\nTo test work before it is shared, these commands of the project will run on your computer:\n${JSON.stringify(config, null, 2)}`);
     if (!process.stdin.isTTY) { console.log("Read them, then run: counterpart trust\nAfter that: counterpart start"); return false; }
     if (!/^y(es)?$/i.test(await ask("Allow them? (yes/no) "))) { console.log("Nothing was allowed. When you have looked at them: counterpart trust, then counterpart start"); return false; }
@@ -138,6 +152,25 @@ async function setup(address: string | undefined, print: string | undefined, noO
   }
   console.log(`\nReady. Start your AI agent in this folder and ask it: "Use counterpart to tell me what is happening in this project."\nAn agent that was already open has to be restarted once.\n`);
   return true;
+}
+/** From a teammate's link to working agents. The person says yes once, in the browser, to the invitation and to this computer. */
+async function joinIn(link: string | undefined, noOpen: boolean | undefined, here: boolean | undefined): Promise<boolean> {
+  const i = await invitation(link), account = loadAccount(), signedIn = account?.server === i.server && await new Api(account).get("/me").then(() => true, () => false);
+  console.log(`${i.from} invites you to ${i.project ?? i.org}.`);
+  if (!signedIn) await login(i.server, undefined, noOpen, "", i.code);
+  const api = new Api(loadAccount()!), mine = async () => (await api.get<{ projects: any[]; orgs: any[] }>("/me")), into = (m: { projects: any[]; orgs: any[] }) => (i.project ? m.projects.find((p) => `${p.org}/${p.slug}` === i.place) : m.orgs.find((o) => o.slug === i.place));
+  let p = into(await mine());
+  if (!p) {
+    const page = `${i.server}/invite/${i.code}`; console.log(`Open ${page}\nand accept the invitation.`); if (!noOpen) openBrowser(page);
+    for (const end = Date.now() + 600_000; !p; p = into(await mine())) { if (Date.now() > end) throw new Error("The invitation was not accepted. Run the same command again when you are ready."); await new Promise((r) => setTimeout(r, 2000)); }
+  }
+  if (!i.project) { console.log(`You are in ${i.org} now. Its projects appear at ${i.server}/home as soon as someone adds you to one.`); return false; }
+  if (p.mode === "notes") {
+    const done = byAddress(`${i.server}/mcp/${i.place}`);
+    console.log(`${p.name} keeps notes and decisions, so there is no code to fetch.\n${done.length ? `Connected: ${done.join(", ")}. Start each one again. It asks you to sign in once, in Claude Code with /mcp.` : "No agent could be connected by itself."}\nFor other agents: ${i.server}/${i.place}/mcp`); return false;
+  }
+  const to = folderFor(p.slug, here ?? false); if (to !== process.cwd()) { process.chdir(to); console.log(`The code goes into ${to}`); }
+  return setup(`${i.server}/${i.place}`, undefined, noOpen);
 }
 /** Every agent on this computer gets the project's tools. */
 function attach(root: string, project: string, me: string) {
@@ -170,6 +203,12 @@ async function link(want: string | undefined, hints = true): Promise<boolean> {
   // Whoever starts the project wrote these commands, so they begin as trusted. Everyone else reads them first.
   if (first) local.trusted = fingerprint(projectConfig(root));
   const ws = new Workspace(root, new Api(local));
+  if (first && process.stdin.isTTY) {
+    // Nobody else has these files yet, so this is the moment to notice one that should stay here.
+    const { manifest, big } = ws.scan(), files = Object.keys(manifest), tops = [...new Set(files.map((f) => (f.includes("/") ? `${f.split("/")[0]}/` : f)))];
+    console.log(`\nThese ${files.length} files would be shared with everybody in the project:\n  ${tops.slice(0, 25).join("\n  ")}${tops.length > 25 ? `\n  and ${tops.length - 25} more` : ""}${big.length ? `\nToo large, so they stay here: ${big.slice(0, 5).join(", ")}` : ""}\nWhat .gitignore names stays here. Files with real keys in them are stopped as well.`);
+    if (!/^y(es)?$/i.test(await ask("Share them, and later changes by itself after the checks pass? (yes/no) "))) { local.autoShare = false; console.log("Nothing is shared by itself in this folder. When you are ready: counterpart share"); }
+  }
   saveLocal(root, local); exclude(root, ".counterpart/");
   attach(root, p.name, d.name);
   if (first) { console.log(hints ? "Check the commands in counterpart.json, then run: counterpart start" : "You are the first one here, so your files become version 1. The commands to test and start it are in counterpart.json."); return true; }
@@ -194,7 +233,7 @@ async function main() {
     return;
   }
   const { values: opt, positionals: args } = parseArgs({ args: argv, allowPositionals: true, options: {
-    share: { type: "boolean" }, port: { type: "string" }, lan: { type: "boolean" }, "open-signup": { type: "boolean" }, fingerprint: { type: "string" }, markers: { type: "boolean" }, "no-open": { type: "boolean" }, to: { type: "string" }, csv: { type: "boolean" }, "allow-deletes": { type: "boolean" },
+    share: { type: "boolean" }, here: { type: "boolean" }, write: { type: "boolean" }, port: { type: "string" }, lan: { type: "boolean" }, "open-signup": { type: "boolean" }, fingerprint: { type: "string" }, markers: { type: "boolean" }, "no-open": { type: "boolean" }, to: { type: "string" }, csv: { type: "boolean" }, "allow-deletes": { type: "boolean" }, "dry-run": { type: "boolean" }, url: { type: "string" }, header: { type: "string", multiple: true }, writes: { type: "boolean" },
   } });
   if (["help", "--help", "-h"].includes(command)) return console.log(HELP);
   if (command === "server") { const { serve } = await import("./serve.ts"); return serve(args, { port: Number(opt.port ?? 4747), lan: opt.lan ?? false, openSignup: opt["open-signup"] ?? false }); }
@@ -202,8 +241,12 @@ async function main() {
   if (command === "login") return login(args[0], opt.fingerprint, opt["no-open"]);
   if (command === "logout") { rmSync(dataDir("account.json"), { force: true }); return console.log("Signed out on this computer. Connected folders keep working. To end those too, open Account in the web app."); }
   if (command === "setup" && !(await setup(args[0], opt.fingerprint, opt["no-open"]))) return;
+  if (command === "join") { if (!(await joinIn(args[0], opt["no-open"], opt.here))) return; const { startDaemon } = await import("./client/daemon.ts"), d = await startDaemon(process.cwd()); console.log(`Keeping ${process.cwd()} in step with your team.\nPress Ctrl+C to stop. To go on later: counterpart start`); const quit = () => void d.stop().then(() => process.exit(0)); process.on("SIGINT", quit).on("SIGTERM", quit); return d.done.then(() => { process.exitCode = 1; }); }
+  if (command === "doctor") { let at: string | undefined; try { at = findRoot(); } catch { /* not a connected folder */ } if (!(await doctor(at))) process.exitCode = 1; return; }
   if (command === "link") return void await link(args[0]);
   if (command === "mcp") { const { startMcp } = await import("./mcp.ts"); return startMcp(args[0] ? resolve(args[0]) : findRoot()); }
+
+  if (command === "promises") { const { promises } = await import("./promises.ts"); if (!(await promises(args, opt))) process.exitCode = 1; return; }
 
   const root = findRoot(), local = loadLocal(root), api = new Api(local), ws = new Workspace(root, api);
   switch (command) {
@@ -248,10 +291,11 @@ async function main() {
       process.on("SIGINT", () => void s.stop().then(() => process.exit(0)));
       return;
     }
+    case "decisions": return console.log(await decisions(api, root, opt.write ?? false));
     case "vault": {
       const { addVault, saveVault } = await import("./vault.ts"), [action, folder] = args;
       if (action === "save" && folder) return console.log(`Saved ${await saveVault(api, folder)} pages to ${resolve(folder)}. In Obsidian: Open folder as vault.`);
-      if (action === "add" && folder) { const r = await addVault(api, folder); return console.log(`Added ${r.added.length} notes.${r.kept.length ? ` Left alone, because these titles exist already: ${r.kept.join(", ")}` : ""}`); }
+      if (action === "add" && folder) { const only = opt["dry-run"], r = await addVault(api, folder, only), kept = r.kept.length ? `\nLeft alone, because these titles exist already: ${r.kept.join(", ")}` : "", wait = r.decisions.length ? `\n${r.decisions.length} of them ${r.decisions.length === 1 ? "is a decision and waits" : "are decisions and wait"} until a person accepts ${r.decisions.length === 1 ? "it" : "them"}: ${local.server}/${local.org}/${local.slug}/notes` : ""; return console.log(only ? `Would add ${r.added.length} notes${r.added.length ? `:\n${r.added.map((t) => `  ${t}`).join("\n")}` : "."}${wait}${kept}\nNothing was changed.` : `Added ${r.added.length} notes.${wait}${kept}`); }
       throw new Error("Use: counterpart vault save <folder>, or counterpart vault add <folder>");
     }
     case "goal": {

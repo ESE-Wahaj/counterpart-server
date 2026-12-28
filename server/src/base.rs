@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use std::{collections::HashMap, sync::{Arc, Mutex, RwLock}, time::Instant};
 use tokio::sync::broadcast;
 
-pub struct Settings { pub public_url: String, pub share_url: String, pub share_mark: String, pub open_signup: bool, pub website_first: bool, pub trust_proxy: bool, pub project_bytes: i64, pub server_bytes: i64, pub projects_each: i64, pub secure: bool, pub sells: bool, pub key: Option<[u8; 32]>, pub github_api: String, pub github_web: String, pub origins: Vec<String>, pub client_documents: bool, pub supabase: Option<crate::identity::Supabase>, pub desktop: bool, pub join_page: String }
+pub struct Settings { pub public_url: String, pub share_url: String, pub share_mark: String, pub open_signup: bool, pub website_first: bool, pub trust_proxy: bool, pub project_bytes: i64, pub server_bytes: i64, pub projects_each: i64, pub secure: bool, pub sells: bool, pub key: Option<[u8; 32]>, pub github_api: String, pub github_web: String, pub origins: Vec<String>, pub client_documents: bool, pub supabase: Option<crate::identity::Supabase>, pub desktop: bool, /* May call its own network, for a staging server beside it. */ pub call_private: bool, pub join_page: String }
 
 /// Settings an admin can turn while the server runs. Every server behind one address follows within moments.
 #[derive(Clone)]
@@ -98,7 +98,7 @@ pub async fn audit<'e>(db: impl sqlx::PgExecutor<'e>, org: &str, project: Option
 /// Encrypts with SERVER_KEY. `what` ties the value to its place, so a copied row cannot be used elsewhere.
 pub fn seal(key: &Option<[u8; 32]>, what: &str, data: &[u8]) -> Result<Vec<u8>, Fail> {
     use ring::aead::*;
-    let Some(key) = key else { return fail(409, "This server has no SERVER_KEY yet, so it cannot keep GitHub's credentials safe. Whoever runs the server sets it (see docs/deploy.md).") };
+    let Some(key) = key else { return fail(409, "This server has no SERVER_KEY yet, so it cannot keep keys safe. Whoever runs the server sets it (see docs/deploy.md).") };
     let (mut nonce, mut data) = ([0u8; 12], data.to_vec());
     rand::rng().fill_bytes(&mut nonce);
     LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).unwrap()).seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::from(what), &mut data).map_err(|_| Fail(StatusCode::INTERNAL_SERVER_ERROR, "Could not encrypt this.".into()))?;
@@ -106,7 +106,7 @@ pub fn seal(key: &Option<[u8; 32]>, what: &str, data: &[u8]) -> Result<Vec<u8>, 
 }
 pub fn unseal(key: &Option<[u8; 32]>, what: &str, data: &[u8]) -> Result<Vec<u8>, Fail> {
     use ring::aead::*;
-    let lost = || Fail(StatusCode::CONFLICT, "GitHub's credentials cannot be opened, because SERVER_KEY changed or is missing. Connect GitHub again.".into());
+    let lost = || Fail(StatusCode::CONFLICT, "A saved key cannot be opened, because SERVER_KEY changed or is missing. Enter it again, or connect GitHub again.".into());
     let (Some(key), true) = (key, data.len() > 12) else { return Err(lost()) };
     let mut body = data[12..].to_vec();
     let open = LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, key).unwrap()).open_in_place(Nonce::try_assume_unique_for_key(&data[..12]).unwrap(), Aad::from(what), &mut body).map_err(|_| lost())?;
@@ -148,6 +148,8 @@ impl FromRequestParts<App> for Caller {
 }
 impl Caller {
     /// For answers that mix several kinds of data: a limited token gets only the parts it may read.
+    /// What a search needs: any one of the permissions to read. Each kind of result still needs its own.
+    pub fn reads(&self) -> &'static str { ["requests", "notes", "code:read"].into_iter().find(|s| self.may(s)).unwrap_or("requests") }
     pub fn may(&self, scope: &str) -> bool { self.token.as_ref().is_none_or(|t| t.scopes.iter().any(|s| s == scope)) }
     pub fn person(&self) -> Result<(), Fail> { if self.person { Ok(()) } else { fail(403, "Only a person can do this, signed in to the web app.") } }
     /// For account-wide actions a project token must never reach.
@@ -157,10 +159,12 @@ impl Caller {
 
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub enum Role { Read = 1, Write = 2, Admin = 3 }
-pub struct Room { pub org: String, pub role: Role, paused: Option<String> }
+pub struct Room { pub org: String, pub role: Role, paused: Option<String>, pub notes_only: bool }
 impl Room {
     /// For calls that readers may make too, but that change something.
     pub fn open(&self) -> Result<(), Fail> { match &self.paused { Some(why) => fail(403, format!("The admin of this server paused this project: {why}")), None => Ok(()) } }
+    /// For work that ends in code. A project that keeps notes only has none.
+    pub fn builds(&self) -> Result<(), Fail> { if self.notes_only { fail(409, "This project keeps notes only, so nothing is built in it. An admin can change that under Settings.") } else { Ok(()) } }
 }
 
 /// Every project call passes through here: membership, role, token project and token scope, in one query.
@@ -169,24 +173,25 @@ pub async fn enter(app: &App, who: &Caller, project: &str, need: Role, scope: &s
         if t.project.as_deref() != Some(project) { return fail(403, "This token does not belong to this project."); }
         if !t.scopes.iter().any(|s| s == scope) { return fail(403, format!("This token is not allowed to use \"{scope}\".")); }
     }
-    let row: Option<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as("SELECT p.org_id, coalesce(o.role, (SELECT 'member' FROM users WHERE id = $2 AND robot)), m.role, p.paused FROM projects p LEFT JOIN org_members o ON o.org_id = p.org_id AND o.user_id = $2 LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = $2 WHERE p.id = $1").bind(project).bind(&who.user).fetch_optional(&app.db).await?;
-    let role = row.as_ref().and_then(|(_, org, own, _)| match (org.as_deref()?, own.as_deref()) {
+    let row: Option<(String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as("SELECT p.org_id, coalesce(o.role, (SELECT 'member' FROM users WHERE id = $2 AND robot)), m.role, p.paused, p.mcp->>'mode' IS NOT DISTINCT FROM 'notes' FROM projects p LEFT JOIN org_members o ON o.org_id = p.org_id AND o.user_id = $2 LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = $2 WHERE p.id = $1").bind(project).bind(&who.user).fetch_optional(&app.db).await?;
+    let role = row.as_ref().and_then(|(_, org, own, ..)| match (org.as_deref()?, own.as_deref()) {
         ("owner" | "admin", _) | (_, Some("admin")) => Some(Role::Admin),
         (_, Some("write")) => Some(Role::Write),
         (_, Some("read")) => Some(Role::Read),
         _ => None,
     });
     // The same answer for "missing" and "not yours", so project ids cannot be probed.
-    let (Some((org, _, _, paused)), Some(role)) = (row, role) else { return fail(404, "No such project, or you do not have access to it.") };
+    let (Some((org, _, _, paused, notes_only)), Some(role)) = (row, role) else { return fail(404, "No such project, or you do not have access to it.") };
     if role < need { return fail(403, "Your role in this project does not allow this."); }
-    let room = Room { org, role, paused };
+    let room = Room { org, role, paused, notes_only };
+    if scope == "code:write" || scope == "link" { room.builds()?; }
     if need > Role::Read { room.open()?; }
     Ok(room)
 }
 pub async fn org_role(app: &App, who: &Caller, slug: &str, admin: bool) -> Result<(String, String), Fail> {
     who.account()?;
     let row: Option<(String, String)> = sqlx::query_as("SELECT o.id, m.role FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $2 WHERE o.slug = $1 OR o.id = (SELECT org_id FROM org_names WHERE slug = $1)").bind(slug).bind(&who.user).fetch_optional(&app.db).await?;
-    let Some((id, role)) = row else { return fail(404, "No such organisation, or you are not in it.") };
+    let Some((id, role)) = row else { return fail(404, "No such team, or you are not in it.") };
     if admin && role == "member" { return fail(403, "Only an owner or admin can do this."); }
     Ok((id, role))
 }
