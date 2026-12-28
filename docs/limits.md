@@ -46,6 +46,6 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 ## What is not proven yet
 
 - A run between two people on two separate computers.
-- The connection with the real GitHub. It was tested with a stand-in that follows its rules.
+- The GitHub App. The way with an access token was tested with the real GitHub, the app only with a stand-in that follows its rules.
 - A real team using it for a longer time, and how much time it saves.
 - Codex, Gemini, Cursor, VS Code, OpenCode, Grok Build, Kimi Code, Devin, Windsurf, Antigravity and the Claude and ChatGPT apps by address.

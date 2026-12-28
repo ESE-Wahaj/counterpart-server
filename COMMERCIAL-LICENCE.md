@@ -1,11 +1,12 @@
-# Licence for more than two people
+# Licence for more than four people
 
-This is the short agreement behind a Counterpart licence key. The words "you" and "your team" mean the person or organisation the key was made for.
+This is the short agreement behind a Counterpart licence key. The words "you" and "your team" mean the person or team the key was made for.
 
 | | Free | Licence |
 |---|---|---|
-| People | 2 | Up to 10 |
-| Price | $0 | $25, paid once |
+| People | 4 | Up to 10 |
+| Price | $0 | $25 in US dollars, paid once |
+| How long | Always | Does not end. Every later version is included |
 | Every feature | Yes | Yes |
 | On the hosted website | Yes | Yes |
 | On your own server | Yes | Yes |
@@ -26,7 +27,7 @@ This is the short agreement behind a Counterpart licence key. The words "you" an
 
 ## If a key ends
 
-A key only ends if it has an end date. Nobody is locked out and nothing is deleted. New people can still join for 30 days after it ends. After that, new people wait until there is a new key.
+A key only ends if it has an end date, or if its payment was sent back. Nobody is locked out and nothing is deleted. New people can still join for 30 days after it ends. After that, new people wait until there is a new key.
 
 ## Your code stays yours
 

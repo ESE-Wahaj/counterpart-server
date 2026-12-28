@@ -9,15 +9,15 @@ No tool can approve a request, change a rule, manage people or read a secret.
 | Tool | Permission | What it does |
 |---|---|---|
 | `project_brief` | `requests` | People, open requests, decisions, routes, and calls that must keep working |
-| `get_context` | `requests` | Everything that matters for one task: decisions, code, earlier work, promises, production errors |
-| `search` | `code:read` | Finds files, code, notes and requests by words or meaning |
+| `get_context` | `requests` | Everything that matters for one task: notes, code, earlier work, promises, production errors. Always with the list of all decisions |
+| `search` | any of `requests`, `notes`, `code:read` | Finds files, code, notes and requests by words. For notes it also knows common other words: "ship" finds "deploy". It does not use AI |
 | `fetch` | `requests` | Opens one thing that `search` found |
 | `list_files` | `code:read` | Lists the files of the project or of one folder |
 | `read_file` | `code:read` | Reads a file from the newest version, with what uses it |
 | `why_file` | `code:read` | Every change to a file, who made it, and the notes about it |
 | `what_changed` | `code:read` | Versions shared since a given one |
 | `read_note` | `notes` | Reads one note |
-| `write_note` | `notes` | Saves a note, decision or handoff |
+| `write_note` | `notes` | Saves a note or handoff. A decision waits until a person accepts it. To replace a text, the agent must have read the newest one |
 | `search_chats` | `notes` | Finds earlier conversations with agents, by word, file or version |
 | `read_chat` | `notes` | Reads one, with the versions and requests it led to |
 | `save_chat` | `notes` | Keeps the important part of this conversation, only for you until you share it |
@@ -32,6 +32,8 @@ No tool can approve a request, change a rule, manage people or read a secret.
 | `production_status` | `production` | What is live, and open errors |
 
 `write_note`, `give_command`, `plan_goal`, `ask_teammate`, `answer_question`, `save_chat`, `start_work` and `finish_work` change something. All others only read.
+
+In a project that keeps [notes only](notes.md#notes-only), agents get `project_brief`, `get_context`, `search`, `fetch`, `read_note`, `write_note`, `search_chats`, `read_chat` and `save_chat`.
 
 ## In a linked folder
 

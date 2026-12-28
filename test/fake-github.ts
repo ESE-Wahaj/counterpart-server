@@ -96,6 +96,7 @@ export async function fakeGitHub(repo = "acme/shop") {
     if (p === "/pulls" && m === "GET") { const h = at.searchParams.get("head")?.split(":")[1]; return say(200, pulls.filter((x) => x.state === "open" && (!h || x.head === h)).map(view)); }
     if (p === "/pulls") { if (!refs.has(body.head)) return no(422, "Validation Failed"); if (pulls.some((x) => x.state === "open" && x.head === body.head)) return no(422, "A pull request already exists"); const x = open(body.head, body.title); x.body = body.body; return say(201, view(x)); }
     if ((r = /^\/pulls\/(\d+)$/.exec(p))) { const x = pulls[Number(r[1]) - 1]; if (!x) return no(404, "Not Found"); if (m === "PATCH") Object.assign(x, body); return say(200, view(x)); }
+    if ((r = /^\/pulls\/(\d+)\/files$/.exec(p))) { const x = pulls[Number(r[1]) - 1]; if (!x) return no(404, "Not Found"); const a = files(refs.get(x.base)!), b = files(refs.get(x.head)!); return say(200, [...new Set([...a.keys(), ...b.keys()])].filter((f) => a.get(f)?.sha !== b.get(f)?.sha).map((filename) => ({ filename }))); }
     if ((r = /^\/pulls\/(\d+)\/merge$/.exec(p))) { const x = pulls[Number(r[1]) - 1]!; if (body.sha !== refs.get(x.head)) return no(409, "Head branch was modified. Review and try the merge again."); return say(200, { merged: true, sha: mergePull(x.number) }); }
     return no(404, `Not Found: ${m} ${p}`);
   }

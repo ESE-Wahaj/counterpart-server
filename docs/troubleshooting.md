@@ -6,6 +6,12 @@ Start with this in your project folder. It says what is wrong in most cases:
 counterpart status
 ```
 
+## Installing
+
+| You see | Why | Do |
+|---|---|---|
+| `EALLOWREMOTE`, or `Fetching packages of type "remote" have been disabled` | npm 12 and newer do not install from a web address unless you allow it | `npm install -g --allow-remote=root https://your-server/counterpart.tgz`. This allows it for this one program and nothing else |
+
 ## Sharing and receiving
 
 | You see | Do this |

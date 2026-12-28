@@ -93,7 +93,7 @@ Each note remembers the version at which someone last wrote or confirmed it. If 
 
 ## Context for a task
 
-`get_context` ranks notes, code, earlier requests and errors by how well they match the task (words and meaning, without an AI), adds the files connected to the hits, and stops at a size an agent can read at once.
+`get_context` ranks notes, code, earlier requests and errors by how well they match the task (the same words, and a list of common other words for them, without an AI), adds the files connected to the hits, and stops at a size an agent can read at once.
 
 ## Promises
 

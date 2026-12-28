@@ -43,7 +43,7 @@ export interface BuildRequest {
 export interface Learned { title: string; body: string; files: string[] }
 
 /** Calls that worked for the person who asked, and must keep working. The id is the request's. */
-export interface Promised { id: number; title: string; contract: ContractCase[]; requester: string; assignee: string | null; version: number; releaseAsked: boolean }
+export interface Promised { id: number; title: string; contract: ContractCase[]; requester: string; assignee: string | null; version: number; releaseAsked: boolean; staging?: boolean; works?: boolean | null; checked?: number | null; detail?: string }
 
 export interface RequestEvent { at: number; actor: string; kind: string; text: string }
 

@@ -2,6 +2,27 @@
 
 The newest version is at the top. The full text, the files and their checksums are on the [releases page](https://github.com/ESE-Wahaj/counterpart-server/releases).
 
+## 0.13.0 (28 December 2026)
+
+- `counterpart join <invitation link>`: from a teammate's link to working agents with one command. `counterpart doctor` finds what is wrong and says how to correct it.
+- Before a folder is shared for the first time, you see which files would go, and are asked.
+- Agents hear about open pull requests on GitHub that change the same files.
+- Notes shows what agents looked for and nobody wrote down, how often each note is read, and which ones nobody reads.
+- `counterpart decisions --write` puts your team's decisions into `AGENTS.md`, for agents that are not connected.
+- A new agent gets fewer permissions unless you tick more, ends after 30 days, or after 14 quiet days, and you get an email about it.
+- The Licence page shows the price, the order number and the state of the order. You can cancel an order, and open invitations are counted.
+
+## 0.12.0 (28 December 2026)
+
+- Free for four people instead of two.
+- Import the calls of an API you already have, from Postman or OpenAPI, as promises.
+- Check promises on a running test server, without sharing any code. Also from your build.
+- An agent can propose a decision or a change to one, and a person accepts it.
+- Every task gets the list of all decisions. Search over notes understands questions and common other words.
+- Projects that keep notes only. Pinned notes, templates, review dates, and news about decisions in Slack or by email.
+- A real key in a note is refused. A copied sign-in of an agent is noticed, and ends the connection.
+- `npm install` works with npm 12, with `--allow-remote=root`.
+
 ## 0.11.0 (26 December 2026)
 
 - Invite links from the desktop app work on a teammate's computer in the same network.

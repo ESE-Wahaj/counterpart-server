@@ -5,14 +5,18 @@ Every command of the `counterpart` program. Commands that work on a project must
 ## Install
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 ```
+
+npm 12 and newer install from a web address only when you allow it. `--allow-remote=root` allows it for this one program and nothing else. Older versions ignore it, at most with a warning.
 
 ## Set up
 
 | Command | Does |
 |---|---|
 | `counterpart setup https://your-server/team/project` | Everything in one go: signs in, connects this folder and every AI agent on this computer, shows the project's commands, starts. Safe to run again |
+| `counterpart join https://your-server/invite/...` | From a teammate's link to working agents: signs in, accepts the invitation with one yes in the browser, fetches the code, connects every AI agent here. In a folder that is in use it makes a new one next to the other files |
+| `counterpart doctor` | Checks Node, Git, the server, your sign-in, the clock and your agents, and says how to correct each problem |
 | `counterpart login https://your-server` | Signs in on this computer, confirmed in your browser |
 | `counterpart logout` | Signs out on this computer. Linked folders keep working |
 | `counterpart link team/project` | Connects this folder to a project. Without a name, it lets you choose |
@@ -24,7 +28,8 @@ npm install -g https://your-server/counterpart.tgz
 
 | Option | For | Does |
 |---|---|---|
-| `--no-open` | `login`, `open` | Prints the address and opens no browser |
+| `--here` | `join` | Puts the code into this folder, even if it is not empty |
+| `--no-open` | `join`, `login`, `open` | Prints the address and opens no browser |
 | `--fingerprint 3f9a...` | `login` | Accepts only a server whose certificate has this fingerprint |
 
 ## Day to day
@@ -50,10 +55,26 @@ npm install -g https://your-server/counterpart.tgz
 |---|---|
 | `counterpart goal "Name" "What should be true"` | Sets a goal for the server agent |
 | `counterpart goals` | Shows how far every goal is |
+| `counterpart decisions` | Prints the decisions of your team. With `--write` it puts them into `AGENTS.md`, between two marks, and leaves the rest of the file alone. For agents that are not connected |
 | `counterpart vault save my-vault` | Writes everything the team knows into a folder, for Obsidian |
-| `counterpart vault add my-notes` | Brings in Markdown notes you already have |
+| `counterpart vault add my-notes` | Brings in Markdown notes you already have. With `--dry-run` it only says what would happen |
 | `counterpart report` | Times and results so far, measured from the record |
 | `counterpart report --csv > results.csv` | The same, for a spreadsheet |
+
+### Promises
+
+| Command | Does |
+|---|---|
+| `counterpart promises` | What must keep working, and how the last check went |
+| `counterpart promises import shop.postman_collection.json` | Adds the calls of a Postman collection or an OpenAPI file. With `--dry-run` it only shows them |
+| `counterpart promises check --url https://staging.example.com` | Makes the calls on a running app. No code is needed. Ends with an error if one is broken, so a build can stop |
+
+| Option | For | Does |
+|---|---|---|
+| `--header "Name: value"` | `check` | Sends this with every call, for example to sign in. Can be used more than once |
+| `--writes` | `check` | Also makes calls that change data |
+
+These also run on a build machine without a linked folder. See [Promises](promises.md#in-your-build).
 
 ### Conversations
 

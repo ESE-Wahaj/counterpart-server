@@ -25,7 +25,7 @@ pub async fn files(app: &App, p: &str) -> Result<BTreeMap<String, String>, Fail>
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY").execute(&mut *tx).await?;
     let (name, about, head): (String, String, Option<i32>) = sqlx::query_as("SELECT name, about, head FROM projects WHERE id = $1").bind(p).fetch_one(&mut *tx).await?;
-    let all = rows!(&mut *tx, "SELECT jsonb_build_object('number', n.number, 'kind', n.kind, 'title', n.title, 'body', n.body, 'by', u.name, 'created', n.created, 'updated', n.updated) FROM notes n JOIN users u ON u.id = n.author WHERE n.project_id = $1 ORDER BY n.number", p);
+    let all = rows!(&mut *tx, "SELECT jsonb_build_object('number', n.number, 'kind', n.kind, 'state', n.state, 'title', n.title, 'body', n.body, 'by', u.name, 'created', n.created, 'updated', n.updated) FROM notes n JOIN users u ON u.id = n.author WHERE n.project_id = $1 ORDER BY n.number", p);
     let asks = rows!(&mut *tx, "SELECT jsonb_build_object('n', r.number, 'title', r.title, 'need', r.need, 'contract', r.contract, 'state', r.state, 'version', r.version, 'pull', r.pull_url, 'from', f.name, 'to', t.name, 'created', r.created, 'events', (SELECT jsonb_agg(jsonb_build_object('at', e.at, 'by', eu.name, 'text', left(e.text, 3000)) ORDER BY e.id) FROM request_events e LEFT JOIN users eu ON eu.id = e.actor WHERE e.project_id = $1 AND e.request = r.number), 'files', (SELECT jsonb_agg(path ORDER BY path) FROM (SELECT path FROM changes c WHERE c.project_id = $1 AND c.version = r.version ORDER BY path LIMIT 60) y)) FROM requests r JOIN users f ON f.id = r.requester LEFT JOIN users t ON t.id = r.assignee WHERE r.project_id = $1 ORDER BY r.number", p);
     let versions = rows!(&mut *tx, "SELECT jsonb_build_object('n', v.number, 'message', v.message, 'by', u.name, 'at', v.at, 'checks', v.checks, 'request', v.request) FROM versions v JOIN users u ON u.id = v.author WHERE v.project_id = $1 ORDER BY v.number DESC LIMIT 2000", p);
     let goals = rows!(&mut *tx, "SELECT jsonb_build_object('n', g.number, 'title', g.title, 'need', g.need, 'state', g.state, 'plan', g.plan->>'summary', 'by', u.name, 'created', g.created, 'parts', (SELECT jsonb_agg(jsonb_build_object('n', r.number, 'title', r.title, 'state', r.state) ORDER BY r.part) FROM requests r WHERE r.project_id = $1 AND r.goal = g.number)) FROM goals g JOIN users u ON u.id = g.creator WHERE g.project_id = $1 ORDER BY g.number", p);
@@ -49,7 +49,7 @@ pub async fn files(app: &App, p: &str) -> Result<BTreeMap<String, String>, Fail>
 
     let mut out = BTreeMap::new();
     for n in &all {
-        out.insert(format!("{}.md", to[&s(n, "title").to_lowercase()]), format!("---\ntitle: {}\nkind: {}\nby: {}\ncreated: {}\nupdated: {}\ntags: [{}]\n---\n\n{}\n", yaml(s(n, "title")), s(n, "kind"), yaml(s(n, "by")), day(&n["created"]), day(&n["updated"]), s(n, "kind"), body(s(n, "body")).trim_end()));
+        out.insert(format!("{}.md", to[&s(n, "title").to_lowercase()]), format!("---\ntitle: {}\nkind: {}\nstate: {}\nby: {}\ncreated: {}\nupdated: {}\ntags: [{}]\n---\n\n{}\n", yaml(s(n, "title")), s(n, "kind"), s(n, "state"), yaml(s(n, "by")), day(&n["created"]), day(&n["updated"]), s(n, "kind"), body(s(n, "body")).trim_end()));
     }
     for r in &asks {
         let mut t = format!("---\nrequest: {}\nstate: {}\nfrom: {}\nto: {}\ncreated: {}\ntags: [request]\n---\n\n# {}\n\n{}\n", r["n"], s(r, "state"), yaml(s(r, "from")), yaml(r["to"].as_str().unwrap_or("anyone")), day(&r["created"]), s(r, "title"), body(s(r, "need")));
@@ -74,7 +74,7 @@ pub async fn files(app: &App, p: &str) -> Result<BTreeMap<String, String>, Fail>
         if let Some((u, b)) = near.get(f) { for (h, l) in [("Uses", u), ("Used by", b)] { if !l.is_empty() { t += &format!("\n## {h}\n\n{}\n", l.iter().map(|x| format!("- {}", link(x, x))).collect::<Vec<_>>().join("\n")); } } }
         out.insert(format!("Code/{f}.md"), t);
     }
-    let list = |kind: &str| all.iter().filter(|n| s(n, "kind") == kind).map(|n| format!("- {}", link(s(n, "title"), s(n, "title")))).collect::<Vec<_>>().join("\n");
+    let list = |kind: &str| all.iter().filter(|n| s(n, "kind") == kind && s(n, "state") == "accepted").map(|n| format!("- {}", link(s(n, "title"), s(n, "title")))).collect::<Vec<_>>().join("\n");
     let or = |t: String, none: &str| if t.is_empty() { none.to_string() } else { t };
     out.insert("Home.md".into(), format!("# {name}\n\n{about}\n\nEverything this team knows about the product, written by people and their AI agents. Counterpart keeps it current.\n\nNewest version: {}\n\n## Start here\n\n- [[Promises]]: what must keep working\n- [[Production]]: what is live\n- [[Versions]]: every change and why it was made\n- [[Routes and settings]]\n\n## People\n\n{}\n\n## Decisions\n\n{}\n\n## Handoffs\n\n{}\n\n## Notes\n\n{}\n\n## Requests\n\n{}\n", head.unwrap_or(0),
         people.iter().map(|m| format!("- **{}** ({}){}", s(m, "name"), s(m, "role"), if s(m, "area").is_empty() { String::new() } else { format!(": {}", s(m, "area")) })).collect::<Vec<_>>().join("\n"), or(list("decision"), "None yet."), or(list("handoff"), "None yet."), or(list("note"), "None yet."), or(asks.iter().map(|r| format!("- {} ({})", link(&format!("#{}", r["n"]), &format!("#{} {}", r["n"], s(r, "title"))), s(r, "state"))).collect::<Vec<_>>().join("\n"), "None yet.")));
@@ -103,7 +103,7 @@ pub async fn download(State(app): St, who: Caller, Path(p): Path<String>, Query(
 
 /// What an agent should know before it starts one task: the decisions, promises, code and history that touch it, and nothing else.
 pub async fn context(app: &App, who: &Caller, p: &str, task: &str, wanted: &[String], room: usize) -> Result<Value, Fail> {
-    enter(app, who, p, Role::Read, "requests").await?;
+    enter(app, who, p, Role::Read, who.reads()).await?;
     let db = &app.db;
     let want = analyze::words(&task.chars().take(4000).collect::<String>());
     let (code_ok, notes_ok) = (who.may("code:read"), who.may("notes"));
@@ -118,15 +118,18 @@ pub async fn context(app: &App, who: &Caller, p: &str, task: &str, wanted: &[Str
     let mut memory: Vec<(f64, Value)> = vec![];
     if notes_ok {
         let names: Vec<String> = files.iter().flat_map(|f| [f.to_lowercase(), f.rsplit('/').next().unwrap_or("").to_lowercase()]).collect();
-        let q = graph::ts_query(&want);
-        for n in rows!(db, "SELECT jsonb_build_object('number', n.number, 'title', n.title, 'kind', n.kind, 'body', left(n.body, 6000), 'by', u.name, 'updated', n.updated, 'changed', (SELECT jsonb_agg(DISTINCT c.path) FROM note_links l JOIN changes c ON c.project_id = $1 AND c.path = l.target AND c.version > n.fresh JOIN versions v ON v.project_id = $1 AND v.number = c.version WHERE l.project_id = $1 AND l.note = n.number AND NOT (v.author = n.author AND v.at < n.updated + 3600000)), 'linked', EXISTS (SELECT 1 FROM note_links l WHERE l.project_id = $1 AND l.note = n.number AND lower(l.target) = ANY($2)), 'rank', CASE WHEN $3 = '' THEN 0 ELSE ts_rank(n.words, $3::tsquery) END) FROM notes n JOIN users u ON u.id = n.author WHERE n.project_id = $1 AND (EXISTS (SELECT 1 FROM note_links l WHERE l.project_id = $1 AND l.note = n.number AND lower(l.target) = ANY($2)) OR ($3 <> '' AND n.words @@ nullif($3, '')::tsquery)) ORDER BY n.updated DESC LIMIT 200", p, &names, &q) {
-            let fit = analyze::score(&want, s(&n, "title"), "", s(&n, "body"), false) + n["rank"].as_f64().unwrap_or(0.0) + if n["linked"] == true { 2.0 } else { 0.0 } + if s(&n, "kind") == "decision" { 0.4 } else { 0.0 };
+        let ask = analyze::asked(task);
+        let q = ask.iter().flat_map(|w| std::iter::once(w.clone()).chain(analyze::near(w).map(str::to_string))).map(|w| format!("'{}':*", w.replace(['\'', '\\'], ""))).collect::<Vec<_>>().join(" | ");
+        for n in rows!(db, "SELECT jsonb_build_object('number', n.number, 'title', n.title, 'kind', n.kind, 'body', left(n.body, 6000), 'by', u.name, 'updated', n.updated, 'pinned', n.pinned, 'changed', (SELECT jsonb_agg(DISTINCT c.path) FROM note_links l JOIN changes c ON c.project_id = $1 AND c.path = l.target AND c.version > n.fresh JOIN versions v ON v.project_id = $1 AND v.number = c.version WHERE l.project_id = $1 AND l.note = n.number AND NOT (v.author = n.author AND v.at < n.updated + 3600000)), 'linked', EXISTS (SELECT 1 FROM note_links l WHERE l.project_id = $1 AND l.note = n.number AND lower(l.target) = ANY($2)), 'rank', CASE WHEN $3 = '' THEN 0 ELSE ts_rank(n.words, $3::tsquery) END) FROM notes n JOIN users u ON u.id = n.author WHERE n.project_id = $1 AND n.state = 'accepted' AND (n.pinned OR EXISTS (SELECT 1 FROM note_links l WHERE l.project_id = $1 AND l.note = n.number AND lower(l.target) = ANY($2)) OR ($3 <> '' AND n.words @@ nullif($3, '')::tsquery)) ORDER BY n.updated DESC LIMIT 200", p, &names, &q) {
+            let fit = analyze::score(&want, s(&n, "title"), "", s(&n, "body"), false).max(analyze::fits(&ask, s(&n, "title"), s(&n, "body")) * 1.2) + if n["pinned"] == true { 1.0 } else { 0.0 } + n["rank"].as_f64().unwrap_or(0.0) + if n["linked"] == true { 2.0 } else { 0.0 } + if s(&n, "kind") == "decision" { 0.4 } else { 0.0 };
             if fit >= 0.6 { memory.push((fit, n)); }
         }
         memory.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
+    // The rules of the team, whether or not they share a word with the task. The one that matters most is often the one nobody thought of.
+    let rules: Vec<(String, String, bool)> = if notes_ok { sqlx::query_as("SELECT title, left(body, 1200), coalesce(review_by < now_ms(), false) FROM notes WHERE project_id = $1 AND kind = 'decision' AND state = 'accepted' ORDER BY pinned DESC, updated DESC LIMIT 200").bind(p).fetch_all(db).await? } else { vec![] };
     // Earlier work on the same files or subject, with why it was done.
-    let past = rows!(db, "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.state, left(r.need, 700) need, r.version, EXISTS (SELECT 1 FROM changes c WHERE c.project_id = $1 AND c.version = r.version AND c.path = ANY($2)) same FROM requests r WHERE r.project_id = $1 AND r.state NOT IN ('declined','cancelled') ORDER BY r.number DESC LIMIT 400) x", p, &files);
+    let past = if !who.may("requests") { vec![] } else { rows!(db, "SELECT to_jsonb(x) FROM (SELECT r.number id, r.title, r.state, left(r.need, 700) need, r.version, EXISTS (SELECT 1 FROM changes c WHERE c.project_id = $1 AND c.version = r.version AND c.path = ANY($2)) same FROM requests r WHERE r.project_id = $1 AND r.state NOT IN ('declined','cancelled') AND NOT r.imported ORDER BY r.number DESC LIMIT 400) x", p, &files) };
     let mut past: Vec<(f64, Value)> = past.into_iter().map(|r| (analyze::score(&want, s(&r, "title"), "", s(&r, "need"), false) + if r["same"] == true { 1.0 } else { 0.0 }, r)).filter(|r| r.0 >= 1.0).collect();
     past.sort_by(|a, b| b.0.total_cmp(&a.0)); past.truncate(6);
     let promises: Vec<Value> = requests::promises(db, p).await?.into_iter().map(|r| json!({ "id": r["id"], "title": r["title"], "calls": r["contract"].as_array().into_iter().flatten().map(|c| format!("{} {} -> {}", s(c, "method"), s(c, "path"), c["expect"]["status"])).collect::<Vec<_>>() })).collect();
@@ -138,9 +141,27 @@ pub async fn context(app: &App, who: &Caller, p: &str, task: &str, wanted: &[Str
     // Fill the space with what matters most first. What does not fit is named, so the agent can fetch it.
     let (mut left, mut told, mut more) = (room, vec![], vec![]);
     for (_, n) in memory { let size = s(&n, "body").len() + 100; if size <= left && told.len() < 12 { left -= size; told.push(json!({ "title": n["title"], "kind": n["kind"], "by": n["by"], "updated": day(&n["updated"]), "files_changed_since": n["changed"], "body": n["body"] })); } else if more.len() < 20 { more.push(n["title"].clone()); } }
+    let given: HashSet<String> = told.iter().map(|n| s(n, "title").to_string()).collect();
+    let mut space = 9000usize;
+    let rules: Vec<Value> = rules.into_iter().filter(|r| !given.contains(&r.0)).map(|(title, body, due)| {
+        let line = body.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("").chars().take(240).collect::<String>();
+        let mut r = json!({ "title": title });
+        if line.len() <= space { space -= line.len(); r["says"] = json!(line); }
+        if due { r["to_be_reviewed"] = json!(true); }
+        r
+    }).collect();
     let mut code = vec![];
     for f in found { let size = s(&f, "snippet").len() + 80; if size <= left { left -= size; code.push(json!({ "name": f["name"], "file": f["file"], "line": f["line"], "owner": f["owner"], "code": f["snippet"] })); } }
-    Ok(json!({ "task": task, "about": about, "version": head, "knowledge": told, "more_notes": more, "code": code, "files": files, "connected_files": near, "earlier_requests": past.into_iter().map(|(_, mut r)| { r.as_object_mut().unwrap().remove("same"); r }).collect::<Vec<_>>(), "recent_changes_here": changes, "must_keep_working": promises, "others_working_now": busy, "production_errors_here": errors }))
+    Ok(json!({ "task": task, "about": about, "version": head, "knowledge": told, "team_decisions": rules, "more_notes": more, "code": code, "files": files, "connected_files": near, "earlier_requests": past.into_iter().map(|(_, mut r)| { r.as_object_mut().unwrap().remove("same"); r }).collect::<Vec<_>>(), "recent_changes_here": changes, "must_keep_working": promises, "others_working_now": busy, "production_errors_here": errors }))
+}
+/// The accepted decisions as one text for AGENTS.md, so agents that are not connected follow them too.
+pub async fn handbook(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
+    enter(&app, &who, &p, Role::Read, "notes").await?;
+    let list: Vec<(String, String)> = sqlx::query_as("SELECT title, body FROM notes WHERE project_id = $1 AND kind = 'decision' AND state = 'accepted' ORDER BY pinned DESC, title LIMIT 200").bind(&p).fetch_all(&app.db).await?;
+    let mut text = String::from("## Decisions of this team\n\nThese rules hold for people and AI agents. They come from the project's notes in Counterpart, so change them there.\n");
+    // A title inside a decision goes below the decision's own title. A mark that looks like ours cannot end the block early.
+    for (t, b) in &list { text += &format!("\n### {t}\n\n{}\n", b.replace("<!--", "< !--").lines().map(|l| if l.starts_with('#') { format!("###{l}") } else { l.to_string() }).collect::<Vec<_>>().join("\n").trim()); }
+    Ok(Json(json!({ "text": text, "count": list.len() })))
 }
 pub async fn pack(State(app): St, who: Caller, Path(p): Path<String>, Query(q): Query<HashMap<String, String>>) -> Out {
     let files: Vec<String> = q.get("files").map_or(vec![], |f| f.split(',').filter(|f| code::shareable(f)).take(40).map(str::to_string).collect());

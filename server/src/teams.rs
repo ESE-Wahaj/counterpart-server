@@ -1,4 +1,4 @@
-//! Organisations, projects, who is in them, invites and tokens.
+//! Teams, projects, who is in them, invites and tokens.
 use crate::{base::*, licences, mail, one, rows, rules, run};
 use axum::{Json, extract::{Path, State}};
 use serde_json::{Value, json};
@@ -8,21 +8,21 @@ pub const SCOPES: [&str; 6] = ["code:read", "code:write", "requests", "notes", "
 pub async fn create_org(State(app): St, who: Caller, Json(j): Json<Value>) -> Out {
     who.person()?;
     let name = text(&j, "name", 60);
-    if name.is_empty() { return fail(400, "Give the organisation a name."); }
+    if name.is_empty() { return fail(400, "Give the team a name."); }
     app.limit(format!("org {}", who.user), 10.0, 1.0)?;
     let most = app.dials.read().unwrap().projects_each;
     let mut tx = app.db.begin().await?;
     if most > 0 {
         run!(&mut *tx, "SELECT 1 FROM users WHERE id = $1 FOR UPDATE", &who.user);
         let own: i64 = sqlx::query_scalar("SELECT count(*) FROM org_members WHERE user_id = $1 AND role = 'owner'").bind(&who.user).fetch_one(&mut *tx).await?;
-        if own > most { return fail(403, "You own as many organisations as this server allows. Remove one, or ask whoever runs it."); }
+        if own > most { return fail(403, "You own as many teams as this server allows. Remove one, or ask whoever runs it."); }
     }
     let (id, s) = new_org(&mut tx, &who.user, &name, &slug(&name)).await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id, "slug": s })))
 }
-/// The app's own addresses. An organisation with one of these names could never be opened.
-const KEPT: [&str; 46] = ["join", "confirm", "forgot", "auth", "guides", "home", "start", "compare", "security", "blog", "changelog", "app", "sitemap", "robots", "contact", "help", "download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
+/// The app's own addresses. A team with one of these names could never be opened.
+const KEPT: [&str; 47] = ["buy", "join", "confirm", "forgot", "auth", "guides", "home", "start", "compare", "security", "blog", "changelog", "app", "sitemap", "robots", "contact", "help", "download", "desktop", "support", "terms", "privacy", "status", "licence", "www", "docs", "pricing", "user", "admin", "settings", "org", "account", "control", "login", "signup", "reset", "invite", "connect", "oauth", "mcp", "api", "assets", "about", "github", "health", "get", "well-known"];
 pub async fn new_org(tx: &mut sqlx::PgConnection, user: &str, name: &str, want: &str) -> Result<(String, String), Fail> {
     let id = new_id();
     let mut s = if KEPT.contains(&want) || sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM org_names WHERE slug = $1)").bind(want).fetch_one(&mut *tx).await? { format!("{want}-{}", &new_id()[..4]) } else { want.to_string() };
@@ -111,10 +111,10 @@ pub async fn set_org_member(State(app): St, who: Caller, Path((s, user)): Path<(
     if role.is_some_and(|r| !["owner", "admin", "member"].contains(&r)) { return fail(400, "Pick owner, admin or member."); }
     let leaving = role.is_none() && user == who.user;
     let mut tx = app.db.begin().await?;
-    // Locking the organisation keeps two owners from removing each other at the same moment.
+    // Locking the team keeps two owners from removing each other at the same moment.
     run!(&mut *tx, "SELECT 1 FROM orgs WHERE id = $1 FOR UPDATE", &id);
     let now_role: Option<String> = sqlx::query_scalar("SELECT role FROM org_members WHERE org_id = $1 AND user_id = $2").bind(&id).bind(&user).fetch_optional(&mut *tx).await?;
-    let Some(now_role) = now_role else { return fail(404, "They are not in this organisation.") };
+    let Some(now_role) = now_role else { return fail(404, "They are not in this team.") };
     let owner_matter = now_role == "owner" || role == Some("owner");
     if !leaving && (mine == "member" || (owner_matter && mine != "owner")) { return fail(403, if owner_matter { "Only an owner can do this." } else { "Only an owner or admin can do this." }); }
     if now_role == "owner" && role != Some("owner") {
@@ -167,7 +167,7 @@ pub async fn create_project(State(app): St, who: Caller, Path(s): Path<String>, 
         let made: i64 = sqlx::query_scalar("SELECT count(*) FROM projects WHERE created_by = $1").bind(&who.user).fetch_one(&mut *tx).await?;
         if made >= most { return fail(403, format!("Each person can create {most} projects on this server. Delete one, or ask whoever runs it.")); }
     }
-    match sqlx::query("INSERT INTO projects (id, org_id, slug, name, about, created_by) VALUES ($1, $2, $3, $4, $5, $6)").bind(&id).bind(&org).bind(&ps).bind(&name).bind(text(&j, "about", 300)).bind(&who.user).execute(&mut *tx).await {
+    match sqlx::query("INSERT INTO projects (id, org_id, slug, name, about, created_by, mcp) VALUES ($1, $2, $3, $4, $5, $6, $7)").bind(&id).bind(&org).bind(&ps).bind(&name).bind(text(&j, "about", 300)).bind(&who.user).bind(if j["mode"] == "notes" { json!({ "mode": "notes" }) } else { json!({}) }).execute(&mut *tx).await {
         Err(e) if taken(&e) => return fail(409, "There is already a project with this name."),
         r => r?,
     };
@@ -175,6 +175,21 @@ pub async fn create_project(State(app): St, who: Caller, Path(s): Path<String>, 
     audit(&mut *tx, &org, Some(&id), &who.user, "project.created", &name).await?;
     tx.commit().await?;
     Ok(Json(json!({ "id": id, "slug": ps })))
+}
+/// Name, what it is, and whether it holds code. The address stays, so nobody's agent loses its way.
+pub async fn change_project(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
+    who.person()?;
+    let room = enter(&app, &who, &p, Role::Admin, "").await?;
+    if j["name"].is_string() { let n = text(&j, "name", 60); if n.is_empty() { return fail(400, "The project needs a name."); } run!(&app.db, "UPDATE projects SET name = $2 WHERE id = $1", &p, n); }
+    if j["about"].is_string() { run!(&app.db, "UPDATE projects SET about = $2 WHERE id = $1", &p, text(&j, "about", 300)); }
+    if let Some(m) = j["mode"].as_str() {
+        if !["all", "notes"].contains(&m) { return fail(400, "A project holds code and notes, or notes only."); }
+        run!(&app.db, "UPDATE projects SET mcp = CASE WHEN $2 = 'notes' THEN mcp || '{\"mode\":\"notes\"}' ELSE mcp - 'mode' END WHERE id = $1", &p, m);
+        announce(&app.db, &p, "mcp").await?;
+    }
+    audit(&app.db, &room.org, Some(&p), &who.user, "project.changed", &text(&j, "name", 60)).await?;
+    announce(&app.db, &p, "people").await?;
+    Ok(Json(json!({ "ok": true })))
 }
 pub async fn delete_project(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     who.person()?;
@@ -205,7 +220,7 @@ pub async fn set_member(State(app): St, who: Caller, Path((p, user)): Path<(Stri
         let role = j["role"].as_str().unwrap_or("");
         if !["admin", "write", "read"].contains(&role) { return fail(400, "Pick admin, write or read."); }
         let n = run!(&mut *tx, "INSERT INTO project_members (project_id, user_id, role, area) SELECT $1, user_id, $3, coalesce($4, '') FROM org_members WHERE org_id = $5 AND user_id = $2 ON CONFLICT (project_id, user_id) DO UPDATE SET role = excluded.role, area = coalesce($4, project_members.area)", &p, &user, role, j["area"].as_str().map(|a| a.chars().take(120).collect::<String>()), &room.org);
-        if n == 0 { return fail(404, "Invite them to the organisation first."); }
+        if n == 0 { return fail(404, "Invite them to the team first."); }
         // Read-only people keep no token that can write.
         if role == "read" { run!(&mut *tx, "DELETE FROM tokens WHERE project_id = $1 AND user_id = $2 AND 'code:write' = ANY(scopes) AND kind = 'access'", &p, &user); }
     }
@@ -225,7 +240,7 @@ pub async fn create_invite(State(app): St, who: Caller, Path(s): Path<String>, J
     if !["admin", "member"].contains(&org_role) || (org_role == "admin" && role == "member") { return fail(403, "You cannot invite someone with that role."); }
     let project_role = j["projectRole"].as_str().unwrap_or("write");
     if !["admin", "write", "read"].contains(&project_role) { return fail(400, "Pick admin, write or read."); }
-    if let Some(p) = project { if enter(&app, &who, p, Role::Admin, "").await?.org != org { return fail(400, "That project is in another organisation."); } }
+    if let Some(p) = project { if enter(&app, &who, p, Role::Admin, "").await?.org != org { return fail(400, "That project is in another team."); } }
     let uses = j["uses"].as_i64().unwrap_or(1).clamp(1, 200) as i32;
     let email = text(&j, "email", 200).to_lowercase(); let to = if email.is_empty() { None } else { Some(email.clone()) };
     let rule = if project.is_some() && j["rule"].is_object() { Some(rules::clean(&j["rule"])?) } else { None };
@@ -241,7 +256,10 @@ pub async fn create_invite(State(app): St, who: Caller, Path(s): Path<String>, J
         let (from, place) = (mail::named(&who.name), match mail::named(&place) { p if p == "Someone" => "a project".to_string(), p => p });
         mailed = mail::send(&app, mail::Letter { to, subject: format!("{from} invites you to {place}"), title: format!("{from} invites you to {place}"), lines: vec![format!("{from} wants to build {place} together with you in Counterpart, the shared workspace for teams with AI agents."), "The link shows what you get before you join. It works for 7 days.".into()], button: Some(("Open the invitation".into(), url.clone())), small: "You got this email because somebody typed in your address. If you do not know them, do nothing.".into() });
     }
-    Ok(Json(json!({ "url": url, "mailed": mailed })))
+    // Said now, to the person who can do something about it, and not only to the guest at the door.
+    let ((seats, taken), open) = (licences::places(&app.db, &org).await?, licences::invited(&app.db, &org).await?);
+    let full = if open > 0 && taken + open > seats { Some(json!({ "seats": seats, "taken": taken, "invited": open })) } else { None };
+    Ok(Json(json!({ "url": url, "mailed": mailed, "full": full })))
 }
 /// From the app on a computer the link goes through our website. That page explains it and opens the teammate's app. All of it stands behind the #, which browsers never send, so the website learns nothing.
 pub fn link_to(set: &Settings, at: &str) -> String {
@@ -254,7 +272,7 @@ pub async fn delete_invite(State(app): St, who: Caller, Path((s, id)): Path<(Str
     Ok(Json(json!({ "ok": true })))
 }
 pub async fn show_invite(State(app): St, Path(code): Path<String>) -> Out {
-    match one!(&app.db, "SELECT jsonb_build_object('org', o.name, 'project', p.name, 'from', u.name, 'email', i.email, 'role', CASE WHEN i.project_id IS NULL THEN i.org_role ELSE i.project_role END, 'area', i.area, 'rule', i.rule, 'about', p.about, 'expires', i.expires) FROM invites i JOIN orgs o ON o.id = i.org_id JOIN users u ON u.id = i.created_by LEFT JOIN projects p ON p.id = i.project_id WHERE i.hash = $1 AND i.expires > now_ms() AND i.uses > 0", sha(code)) { Some(v) => Ok(Json(v)), None => fail(404, "This invite was already used or has expired. Ask for a new one.") }
+    match one!(&app.db, "SELECT jsonb_build_object('org', o.name, 'project', p.name, 'place', o.slug || coalesce('/' || p.slug, ''), 'from', u.name, 'email', i.email, 'role', CASE WHEN i.project_id IS NULL THEN i.org_role ELSE i.project_role END, 'area', i.area, 'rule', i.rule, 'about', p.about, 'expires', i.expires) FROM invites i JOIN orgs o ON o.id = i.org_id JOIN users u ON u.id = i.created_by LEFT JOIN projects p ON p.id = i.project_id WHERE i.hash = $1 AND i.expires > now_ms() AND i.uses > 0", sha(code)) { Some(v) => Ok(Json(v)), None => fail(404, "This invite was already used or has expired. Ask for a new one.") }
 }
 pub async fn accept_invite(State(app): St, who: Caller, Path(code): Path<String>) -> Out {
     who.person()?;

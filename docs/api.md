@@ -16,12 +16,12 @@ curl -H "Authorization: Bearer cpa_..." https://your-server/api/projects/<id>/br
 |---|---|---|
 | GET | `/about` | Version, whether anyone can sign up |
 | POST | `/signup`, `/login`, `/logout`, `/reset` | |
-| GET, PATCH | `/me` | You, your organisations and projects |
+| GET, PATCH | `/me` | You, your teams and projects |
 | GET, DELETE | `/me/access`, `/me/access/{sessions or tokens}/{id}` | Browsers and computers with access |
 | POST | `/device`, `/device/finish` | Terminal sign-in |
 | GET, POST | `/device/{code}` | Person: allow or refuse it |
 
-## Organisations
+## Teams
 
 | Method | Address | Does |
 |---|---|---|
@@ -41,7 +41,7 @@ All under `/projects/{id}`.
 | GET | `/brief` | requests | What an agent needs to know first |
 | GET | `/graph` | code:read | The map: `{nodes, links}` |
 | GET | `/find?q=` | code:read | Code and open requests that match a need |
-| GET | `/search?q=` | code:read | Files, names, notes and requests |
+| GET | `/search?q=` | any of requests, notes, code:read | Files, names, notes and requests |
 | GET | `/events` | requests | Live updates (server-sent events): `code`, `requests`, `people`, `notes`, `secrets`, `github`, `production`, `goals`, `live` |
 | GET | `/versions?before=`, `/versions/{n}` | code:read | History |
 | POST | `/versions` | code:write | Share a version |
@@ -56,6 +56,10 @@ All under `/projects/{id}`.
 | POST | `/requests/{n}/answer` | requests | `{text}`. Only for the person who asked |
 | POST | `/requests/{n}/{claim, progress, question, draft, deliver, fail, reject}` | computer | Used while building |
 | POST | `/promises/{n}/release` | person | Let go, or ask to |
+| POST | `/promises/import` | requests | `{from, groups: [{title, contract}]}` |
+| GET, PUT | `/staging` | requests, person | Where promises are checked: `{url, header, value, writes}` |
+| POST | `/promises/check` | requests | Starts a check on that address |
+| POST | `/promises/checked` | requests | `{results: [{id, ok, detail}]}`, from a computer that made the calls itself |
 | POST | `/requests/{n}/propose` | computer | The server agent opens a pull request |
 | GET | `/context?task=&files=` | requests | What matters for one task |
 | GET | `/vault`, `/vault?as=json` | code:read, requests, notes, production | Everything as Markdown, zipped |
@@ -73,9 +77,12 @@ All under `/projects/{id}`.
 | GET, POST | `/github` | code:read, person | State, connect: `{repo, branch, token, mode, vault}` |
 | POST | `/github/do/{sync, set, settle, disconnect}` | person | |
 | POST | `/github/pulls/{n}/merge` | person | Only when its test passed |
-| GET, POST | `/notes` | notes | `{title, body, kind, number, edition}` |
+| GET, POST | `/notes` | notes | `{title, body, kind, number, edition}`. The answer has `state`, `waits` and `missing`, the links that lead to nothing |
 | GET, DELETE | `/notes/{n}`, `/notes/{n}/editions/{e}` | notes, person | Read, delete |
 | POST | `/notes/{n}/right` | person | Confirm a note that may be out of date |
+| POST | `/notes/{n}/accept`, `/refuse`, `/retire` | person | Decide about a decision, or about a change an agent proposed |
+| POST | `/notes/{n}/pin`, `/review` | person | `{on}`, and `{at}` in milliseconds |
+| GET, PUT | `/alerts` | person | News about decisions: `{hook, mail}` |
 | GET, POST | `/secrets`, `/secrets/mine`, `/secrets/{name}/{set, ask, grant, revoke, delete}` | computer | Locked values only |
 | GET, POST, PUT, DELETE | `/tokens`, `/tokens/{id}` | person | PUT with `{tools}` leaves one connection fewer tools |
 | GET, PUT | `/rules` | person | Rules for AI agents: `{owner: "project" or "me", who, mode: "auto", "ask", "never" or null, reading: "risky" or "all", paths, perDay, days}`. An empty `who` means everyone else |
@@ -105,7 +112,7 @@ Server admins only, from a signed-in browser. A token is refused.
 
 | Address | For |
 |---|---|
-| `/mcp`, `/mcp/{organisation}/{project}` | Agents, see [Agents](agents.md) |
+| `/mcp`, `/mcp/{team}/{project}` | Agents, see [Agents](agents.md) |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server` | How agents find the sign-in |
 | `/oauth/register`, `/oauth/token`, `/oauth/revoke` | Sign-in for agents |
 | `/github/webhook` | Signed messages from GitHub |

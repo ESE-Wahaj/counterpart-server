@@ -13,6 +13,34 @@ function freePort(): Promise<number> {
   });
 }
 
+/** Makes each call against an app that is running, and compares what comes back. */
+export async function callCases(base: string, cases: ContractCase[], wait = () => AbortSignal.timeout(10_000), extra: Record<string, string> = {}): Promise<{ ok: boolean; detail: string }> {
+  const lines: string[] = [];
+  let ok = true;
+  for (const c of cases) {
+    let problem: string | null = null;
+    try {
+      const target = new URL(base + c.path);
+      if (target.origin !== new URL(base).origin) throw new Error("the path leads away from the app");
+      const res = await fetch(target, {
+        method: c.method, redirect: "manual", signal: wait(),
+        headers: { ...(c.body !== undefined ? { "content-type": "application/json" } : {}), ...c.headers, ...extra },
+        ...(c.body !== undefined && c.method !== "GET" ? { body: JSON.stringify(c.body) } : {}),
+      });
+      const text = await res.text();
+      if (res.status !== c.expect.status) problem = `expected status ${c.expect.status} but got ${res.status}: ${text.slice(0, 300)}`;
+      else if (c.expect.json !== undefined) {
+        let actual: unknown;
+        try { actual = JSON.parse(text); } catch { problem = `expected JSON but got: ${text.slice(0, 200)}`; }
+        problem ??= mismatch(c.expect.json, actual);
+      }
+    } catch (e) { problem = (e as Error).message; }
+    if (problem) ok = false;
+    lines.push(problem ? `✗ ${c.name}: ${problem}` : `✓ ${c.name}`);
+  }
+  return { ok, detail: lines.join("\n") };
+}
+
 /** Starts the real app and calls it the way the requester said they will. */
 export async function runContract(cwd: string, service: NonNullable<ProjectConfig["service"]>, cases: ContractCase[], signal?: AbortSignal, also?: string[]): Promise<{ ok: boolean; detail: string }> {
   const port = await freePort();
@@ -29,30 +57,7 @@ export async function runContract(cwd: string, service: NonNullable<ProjectConfi
       if (signal?.aborted || Date.now() > until) return { ok: false, detail: `The app did not start listening at ${base}.\n${tail(app.output())}` };
       await new Promise((r) => setTimeout(r, 50));
     }
-    const lines: string[] = [];
-    let ok = true;
-    for (const c of cases) {
-      let problem: string | null = null;
-      try {
-        const target = new URL(base + c.path);
-        if (target.origin !== origin.origin) throw new Error("the path leads away from the app");
-        const res = await fetch(target, {
-          method: c.method, redirect: "manual", signal: wait(),
-          headers: { ...(c.body !== undefined ? { "content-type": "application/json" } : {}), ...c.headers },
-          ...(c.body !== undefined && c.method !== "GET" ? { body: JSON.stringify(c.body) } : {}),
-        });
-        const text = await res.text();
-        if (res.status !== c.expect.status) problem = `expected status ${c.expect.status} but got ${res.status}: ${text.slice(0, 300)}`;
-        else if (c.expect.json !== undefined) {
-          let actual: unknown;
-          try { actual = JSON.parse(text); } catch { problem = `expected JSON but got: ${text.slice(0, 200)}`; }
-          problem ??= mismatch(c.expect.json, actual);
-        }
-      } catch (e) { problem = (e as Error).message; }
-      if (problem) ok = false;
-      lines.push(problem ? `✗ ${c.name}: ${problem}` : `✓ ${c.name}`);
-    }
-    return { ok, detail: lines.join("\n") };
+    return await callCases(base, cases, wait);
   } finally { await stopTree(app.child); }
 }
 

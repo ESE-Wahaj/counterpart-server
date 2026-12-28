@@ -369,6 +369,8 @@ async fn watch_pulls(gh: &Gh, l: &Link, main: &str) -> Result<(), Fail> {
         if known.get(&n) == Some(&mark) { continue; }
         // Code from strangers' copies of the repository is never run here.
         let own = s(&x["head"]["repo"], "full_name").eq_ignore_ascii_case(&l.repo);
+        // Which files it touches, so teammates and their agents hear about it before they start on the same ones.
+        let files: Vec<String> = match gh.send("GET", &format!("/pulls/{n}/files?per_page=100"), None).await { Ok((200, v)) => v.as_array().into_iter().flatten().filter_map(|f| f["filename"].as_str()).filter(|f| f.len() < 500).map(str::to_string).collect(), _ => vec![] };
         let (mut checks, mut detail, mut changes, mut base) = ("none", "", Value::Null, None::<i32>);
         if !own { (checks, detail) = ("skipped", "This comes from a copy of the repository, so its code is not run here."); }
         else if agent {
@@ -390,7 +392,7 @@ async fn watch_pulls(gh: &Gh, l: &Link, main: &str) -> Result<(), Fail> {
                 }
             }
         }
-        run!(db, "INSERT INTO pulls (project_id, number, title, author, url, head, checks, detail, base, changes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (project_id, number) DO UPDATE SET title = excluded.title, url = excluded.url, head = excluded.head, open = true, checks = excluded.checks, detail = excluded.detail, base = excluded.base, changes = excluded.changes, attempt = NULL, lease = NULL, updated = now_ms()", p, n, text(&x, "title", 300), text(&x["user"], "login", 100), s(&x, "html_url"), &mark, checks, detail, base, changes);
+        run!(db, "INSERT INTO pulls (project_id, number, title, author, url, head, checks, detail, base, changes, files) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (project_id, number) DO UPDATE SET title = excluded.title, files = excluded.files, url = excluded.url, head = excluded.head, open = true, checks = excluded.checks, detail = excluded.detail, base = excluded.base, changes = excluded.changes, attempt = NULL, lease = NULL, updated = now_ms()", p, n, text(&x, "title", 300), text(&x["user"], "login", 100), s(&x, "html_url"), &mark, checks, detail, base, changes, files);
         news = true;
         if checks == "waiting" { say_status(gh, &tip, "pending", "Waiting to be tested against what teammates rely on").await; announce(db, p, "requests").await?; }
     }

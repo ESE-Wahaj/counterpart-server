@@ -25,9 +25,9 @@ export function readNote(path: string, text: string): { title: string; kind: str
     .replace(/\[\[Requests\/(\d+) [^\]|]*(?:\|[^\]]*)?\]\]/g, "[[#$1]]").replace(/\[\[Code\/([^\]|]+)(?:\|[^\]]*)?\]\]/g, "[[$1]]").replace(/\[\[(?:Notes|Decisions|Handoffs)\/([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, f, l) => `[[${l ?? f}]]`);
   return { title: title || basename(path, ".md"), kind: ["decision", "handoff"].includes(kind) ? kind : "note", body };
 }
-/** Brings Markdown notes in, for example an Obsidian vault the team already has. Never replaces a note that exists. */
-export async function addVault(api: Api, folder: string) {
-  const root = resolve(folder), have = new Set((await api.get<{ title: string }[]>("notes")).map((n) => n.title.toLowerCase())), added: string[] = [], kept: string[] = [];
+/** Brings Markdown notes in, for example an Obsidian vault the team already has. Never replaces a note that exists. With `only`, it says what would happen and changes nothing. */
+export async function addVault(api: Api, folder: string, only = false) {
+  const root = resolve(folder), have = new Set((await api.get<{ title: string }[]>("notes")).map((n) => n.title.toLowerCase())), added: string[] = [], kept: string[] = [], decisions: string[] = [];
   if (!existsSync(root)) throw new Error(`There is no folder ${root}.`);
   const own = existsSync(join(root, "Home.md")) && existsSync(join(root, "Promises.md"));
   api.patience = 180_000; // the server spreads out many notes at once
@@ -37,7 +37,8 @@ export async function addVault(api: Api, folder: string) {
     const n = readNote(f, readFileSync(join(root, f), "utf8"));
     if (!n) continue;
     if (have.has(n.title.toLowerCase())) { kept.push(n.title); continue; }
-    await api.post("notes", n); have.add(n.title.toLowerCase()); added.push(n.title);
+    if (n.kind === "decision") decisions.push(n.title);
+    if (!only) await api.post("notes", n); have.add(n.title.toLowerCase()); added.push(n.title);
   }
-  return { added, kept };
+  return { added, kept, decisions };
 }

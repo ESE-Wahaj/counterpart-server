@@ -93,7 +93,7 @@ test("everyone gets a space of their own, and no more than the server allows", a
     const b = await own.signup("Bo"), org = (await b.get("/me")).orgs[0]; assert.equal(org.slug, "bo"); assert.equal((await b.get("/me")).projects.length, 0); await assert.rejects(b.get(`/orgs/${me.orgs[0].slug}`), /not in it/);
     await b.post(`/orgs/bo/projects`, { name: "One" }); await b.post(`/orgs/bo/projects`, { name: "Two" }); await assert.rejects(b.post(`/orgs/bo/projects`, { name: "Three" }), /can create 2 projects/);
     await a.raw("PUT", "/admin/settings", { projectsEach: 3 }); await b.post(`/orgs/bo/projects`, { name: "Three" });
-    for (const n of ["T1", "T2", "T3"]) await b.post("/orgs", { name: n }); await assert.rejects(b.post("/orgs", { name: "T4" }), /as many organisations/);
+    for (const n of ["T1", "T2", "T3"]) await b.post("/orgs", { name: n }); await assert.rejects(b.post("/orgs", { name: "T4" }), /as many teams/);
     assert.equal((await own.signup("Bo2").then((x) => x.raw("POST", "/logout").then(() => new Browser({ server: own.url }).post("/login", { email: "bo2@test.example", password: PASSWORD })))).ok, true);
   } finally { await own.end(); }
 });

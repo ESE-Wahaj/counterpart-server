@@ -130,6 +130,29 @@ const SAME: &[&[&str]] = &[
     &["photo", "image", "picture", "avatar"], &["message", "chat"], &["notify", "notification", "alert"], &["search", "find", "query"], &["cancel", "revoke"],
 ];
 const STOP: &str = " a an the i we you my our need needs want with for to of in on and or that is are be it this from by as at can api endpoint route function please should have has app get post put patch any ";
+/// Questions and answers about how a team works seldom use the same word. These are for notes only: in code each of them means something of its own.
+const NEAR: &[&[&str]] = &[
+    &["ship", "deploy", "deployment", "release", "publish", "live", "launch", "rollout", "production", "prod", "golive"],
+    &["secret", "key", "password", "credential", "token", "apikey", "passphrase", "env"], &["bug", "error", "issue", "problem", "crash", "fault", "failure", "broken"],
+    &["test", "check", "verify", "qa", "testing", "tester"], &["database", "db", "schema", "migration", "postgre", "mysql", "sql", "table"],
+    &["price", "money", "cost", "currency", "amount", "cent"], &["slow", "fast", "speed", "performance", "latency"],
+    &["style", "convention", "naming", "format", "lint", "guideline"], &["staging", "environment", "preview"],
+    &["branch", "merge", "commit", "git", "github", "pull"], &["setup", "install", "onboard", "onboarding", "start"],
+    &["undo", "rollback", "revert", "restore", "backup"], &["permission", "role", "access", "allowed"], &["email", "mail"],
+    &["integration", "integrate", "connect", "connection", "webhook"], &["rule", "policy", "must", "never", "always"], &["package", "dependency", "library", "npm"], &["design", "color", "colour", "theme", "brand", "logo"],
+];
+const ASKING: &str = " how do does did what when where why who which will would could me us if so into about am was were been there here their them then than not no yes some any every ";
+/// The words of a question to the team's memory, without the ones that only make it a question.
+pub fn asked(text: &str) -> Vec<String> { words(text).into_iter().filter(|w| !ASKING.contains(&format!(" {w} "))).collect() }
+pub fn near(w: &str) -> impl Iterator<Item = &'static str> { similar(w).iter().chain(NEAR.iter().filter(|g| g.contains(&w)).flat_map(|g| g.iter())).copied().collect::<Vec<_>>().into_iter() }
+/// How well a note answers: 1 when every word is in it. The title counts double, another word for the same thing a little less.
+pub fn fits(want: &[String], title: &str, body: &str) -> f64 {
+    if want.is_empty() { return 0.0; }
+    let (t, b): (HashSet<_>, HashSet<_>) = (words(title).into_iter().collect(), words(body).into_iter().collect());
+    // The same word with another ending: deploy, deploys, deploying.
+    let has = |s: &HashSet<String>, w: &str| s.contains(w) || (w.len() >= 4 && s.iter().any(|x| x.starts_with(w) || (x.len() >= 4 && w.starts_with(x.as_str()))));
+    want.iter().map(|w| if has(&t, w) { 2.0 } else if near(w).any(|n| t.contains(n)) { 1.5 } else if has(&b, w) { 1.0 } else if near(w).any(|n| b.contains(n)) { 0.6 } else { 0.0 }).sum::<f64>() / want.len() as f64
+}
 static CAMEL: R = re!(r"([a-z0-9])([A-Z])");
 static PAIR: R = re!(r"\b(log|sign) (in|out|up|on)\b");
 static WORD: R = re!(r"[\p{L}\p{N}]{2,}");
@@ -175,6 +198,15 @@ mod tests {
         assert_eq!(routes("routes/web.php", "Route::get('/home', [Home::class, 'show']);"), ["GET /home"]);
         assert_eq!(routes("config/routes.rb", "get '/about', to: 'pages#about'"), ["GET /about"]);
         assert!(routes("test/server.test.js", "app.get(\"/fake\", h)").is_empty());
+    }
+    #[test]
+    fn a_question_finds_a_note_that_uses_other_words() {
+        let q = |q: &str, t: &str, b: &str| fits(&asked(q), t, b);
+        assert!(q("how do I ship to production", "How a change goes live", "Merge it. The server picks it up.") >= 0.7);
+        assert!(q("Store the Stripe API key for the new payments integration", "No secrets in the repository", "Passwords and tokens stay in the vault.") >= 0.2);
+        assert!(q("deploying the app", "Deploy", "") > 0.5);
+        assert!(q("how do I ship to production", "Ideas", "Sell hats") < 0.1);
+        assert!(asked("how do I do it").is_empty());
     }
     #[test]
     fn follows_imports() {

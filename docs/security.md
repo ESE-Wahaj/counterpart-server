@@ -67,6 +67,8 @@ A value is locked on the owner's computer for each receiving computer (X25519, H
 - Sign-in follows the MCP rules: OAuth with PKCE (S256), exact return addresses, codes that work once, and tokens bound to this server and one project.
 - A browser's sign-in is never accepted at the MCP address, and other websites are refused.
 - No tool can approve anything or read a secret.
+- A new agent may only read code and read and write notes, unless you tick more. You choose how long the connection lasts: 1, 7, 30 or 90 days, normally 30. One that is not used for 14 days ends by itself.
+- You get an email when an agent was connected in your name, if the server can send email.
 - Notes and errors come from people and programs. Agents are told to treat them as information, not orders. That lowers the risk of planted instructions, and does not remove it. What removes the worst of it is that a command from an AI waits for a person, unless you allowed that person's AI beforehand. With such a rule, planted instructions could start a build. The checks and the reading of risky changes still apply.
 
 ## GitHub
@@ -101,6 +103,7 @@ Say these openly.
 - Whoever has the server's database can read the code and notes in it, whatever the control room shows. Only secrets are locked. Run your own server if that matters.
 - Someone who was removed keeps what is already on their computer. Change the secrets they knew.
 - Email addresses are not checked, because the server sends no email. With open accounts somebody can sign up with an address that is not theirs. An invitation can be tied to an address, but on an open server that proves little, so send the link privately.
-- There is no email sending, two-step sign-in, or sign-in to Counterpart with Google or GitHub yet.
+- There is no two-step sign-in yet. With Google or GitHub, theirs protects you.
+- The sign-in and sign-up pages tell a visitor that an address has an account, and which way opens it. See [Sign in and email](sign-in.md).
 - Slow-downs for wrong passwords are counted by each server copy separately.
 - No outside expert has reviewed this.

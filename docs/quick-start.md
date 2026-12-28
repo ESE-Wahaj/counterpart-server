@@ -35,23 +35,22 @@ Counterpart runs in more than one place. Use your address wherever this page say
 **2. Install the program.** It comes from your team's own server. Replace `your-server` with its address:
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 ```
 
-**3. Connect an empty folder.** Copy the project's address from your browser.
+**3. Join, with the link you were sent.**
 
 ```
-mkdir shop
-cd shop
-counterpart setup https://your-server/team/project
+counterpart join https://your-server/invite/...
 ```
 
 | It does | You do |
 |---|---|
-| Opens your browser | Check that it shows the same code as the terminal, then allow it |
+| Opens your browser | Sign in or make an account, check that it shows the same code as the terminal, then press once for the invitation and this computer |
+| Makes a folder for the project, if the one you are in is already used | Nothing |
 | Brings the newest version of every file | Nothing |
 | Connects every AI agent on your computer | Nothing |
-| Shows the commands that install, test and start the project | Read them, then type `yes` |
+| Shows the commands that install, test and start the project, if it has any | Read them, then type `yes` |
 | Starts | Leave it running while you work |
 
 Tomorrow, `counterpart start` in the same folder is enough.
@@ -63,7 +62,7 @@ Use counterpart to tell me what is happening in this project.
 ```
 
 > [!NOTE]
-> The folder already has your copy of the code? Connect it the same way. If some files differ from the project, nothing is changed, and you are told which ones. See [Two people at the same time](two-people.md#the-same-lines).
+> The folder already has your copy of the code? Go into that folder, then run `counterpart setup` with the project's address from your browser. If some files differ from the project, nothing is changed, and you are told which ones. See [Two people at the same time](two-people.md#the-same-lines).
 
 ## Start a project
 
@@ -71,14 +70,18 @@ Use counterpart to tell me what is happening in this project.
 2. In the folder that holds your code, run:
 
 ```
-npm install -g https://your-server/counterpart.tgz
+npm install -g --allow-remote=root https://your-server/counterpart.tgz
 counterpart setup https://your-server/team/project
 ```
 
-Your files become version 1.
+Before anything is shared, you see which files would go to the project, and are asked once. After a yes they become version 1.
 
 3. Open the new file `counterpart.json`. Counterpart guessed your test and start commands. Correct them if needed. See [counterpart.json](counterpart-json.md).
 4. In the web app open **People**, press **Invite**, and send the link. See [Your account and team](account.md).
+
+## Something does not work
+
+`counterpart doctor` checks everything that has to be right on your computer, and says how to correct what is not.
 
 ## Try the demo
 

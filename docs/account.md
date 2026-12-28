@@ -1,6 +1,6 @@
 # Your account and team
 
-One account can be in many teams. You see a project only if you were added to it, or if you manage the organisation it belongs to.
+One account can be in many teams. You see a project only if you were added to it, or if you manage the team it belongs to.
 
 ## Make an account
 
@@ -18,11 +18,21 @@ A password needs at least 10 characters.
 | Your email address | You confirm it once with a link we send | Not checked, unless it is set up |
 | Forgot your password | **Forgot your password?** on the sign-in page sends you a link | The admin of the server makes you a link |
 
-The same email address always leads to the same account, whichever way you sign in.
+**One email address is one account**, whichever way you sign in.
 
-## Organisations and projects
+| You have | You try | What happens |
+|---|---|---|
+| Google | Your email and a password | The page tells you to use Google, or sends you a link to add a password |
+| Google | Create an account with the same email | You are told that you have one, with the button to open it |
+| A password | Google or GitHub with the same email | It opens the same account. You get an email that says so |
+| Any of them | Forgot your password? | The link sets a password. Google and GitHub go on working |
+| A Gmail address with a dot in it | The same one without the dot | The same account, because Gmail ignores dots |
 
-An **organisation** is a team, class or company. It holds projects and people. A **project** is one piece of software.
+Does your GitHub use **another** email address? Sign in the usual way first, then open **Account** and press **Connect** next to GitHub. From then on it opens the same account. If that GitHub already has its own Counterpart account, it cannot be connected.
+
+## Teams and projects
+
+A **team** is a group, class or company. It holds projects and people. A **project** is one piece of software.
 
 Web addresses follow the same order: `https://your-server/team/project`.
 
@@ -49,7 +59,7 @@ The link works for 7 days. The person sees the role, the work and the rule befor
 | Build and share | Also share code, build, and approve what is asked of them |
 | Everything | Also manage people, rules, GitHub and the server agent, and delete the project |
 
-| In an organisation | Can |
+| In a team | Can |
 |---|---|
 | Member | See the projects they were added to |
 | Admin | Do everything in every project, invite people, read the audit log |
@@ -75,4 +85,4 @@ Open **Account** to see every browser and computer that is signed in, and press 
 
 ## Forgotten password
 
-Ask the person who runs the server. They make a link that works once, for one hour. It signs you out everywhere and disconnects every computer. See [The control room](server-admin.md).
+Press **Forgot your password?** on the sign-in page, and you get a link by email. If the server sends no email, ask the person who runs it. They make a link that works once, for one hour. A new password signs you out everywhere and disconnects every computer. See [The control room](server-admin.md).

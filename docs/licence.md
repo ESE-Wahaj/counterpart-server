@@ -2,25 +2,39 @@
 
 | | Free | Licence |
 |---|---|---|
-| People in a team | 2 | Up to 10 |
-| Price | $0 | $25, paid once |
+| People in a team | 4 | Up to 10 |
+| Price | $0 | $25 in US dollars, paid once |
+| How long | Always | Does not end. Every later version is included |
 | Projects, agents, rules, GitHub, server agent | Everything | Everything |
 | On the hosted website | Yes | Yes |
 | On your own server | Yes | Yes |
 
-There is no smaller edition. Two people get the same program as ten.
+There is no smaller edition. Four people get the same program as ten.
 
 ## Who counts
 
-Everyone who belongs to a team counts once, however many projects they are in. An open invitation counts when somebody accepts it. A server admin who was let in for a day does not count, and neither does the server agent.
+Everyone who belongs to a team counts once, however many projects they are in. An open invitation counts when somebody accepts it, and the app warns you when you invite more people than you have places. A server admin who was let in for a day does not count, and neither does the server agent.
 
-A space of your own is a team too, so you and one other person are free there.
+A space of your own is a team too, so you and three others are free there.
 
 ## Get a licence
 
-1. Open your team, then **Licence**.
-2. Choose **Ask for a licence**. The page then shows how to pay, or we write to your email address about it.
-3. When the payment has arrived, a person switches the licence on for your team. You do not have to paste anything.
+Open your team, then **Licence**. Only an owner of the team can order.
+
+| Step | What happens |
+|---|---|
+| 1. Say for how many people | Up to ten cost $25. For more, we write back with a price |
+| 2. Order | You get an order number. Nothing is charged yet |
+| 3. Pay | The page has a **Pay by card** button if this server takes cards. If not, we write to your email address, usually within two working days, and say how to pay |
+| 4. Done | After a card payment the places are there within a minute. Otherwise a person switches them on when the payment has arrived. You get an email |
+
+The same page always shows the state of the order. You can cancel one that is not paid.
+
+| Good to know | |
+|---|---|
+| Card payments | You pay on the page of Polar, the company that is the seller on your receipt. Your card number never reaches Counterpart |
+| Tax | If your country asks for sales tax, you see it before you pay |
+| Money back | If the licence does not work and we cannot fix that. After a full refund the licence ends, and everybody who is in stays in |
 
 For your own server you receive a key, a long text that starts with `CPL1.`. Paste it under **Licence** on your server. It is checked on your server and never contacts ours, so it also works without internet.
 
