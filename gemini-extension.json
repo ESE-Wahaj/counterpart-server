@@ -1,0 +1,11 @@
+{
+  "name": "counterpart",
+  "version": "1.1.0",
+  "description": "Your team's shared memory: decisions, notes, code and requests between teammates.",
+  "mcpServers": {
+    "counterpart": {
+      "httpUrl": "https://counter-part.org/mcp"
+    }
+  },
+  "contextFileName": "plugins/counterpart/skills/counterpart/SKILL.md"
+}

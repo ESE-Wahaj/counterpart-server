@@ -2,18 +2,39 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ESE-Wahaj/counterpart",
   "title": "Counterpart",
-  "description": "Shared brain for teams with AI agents: ask, build in a separate copy, test on both sides, share.",
-  "version": "0.11.0",
+  "description": "Shared memory for teams with AI agents: decisions, notes, code, and requests between teammates.",
+  "version": "0.13.1",
   "websiteUrl": "https://counter-part.org",
-  "repository": { "url": "https://github.com/ESE-Wahaj/counterpart-server", "source": "github" },
-  "icons": [{ "src": "https://counter-part.org/about/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }],
+  "repository": {
+    "url": "https://github.com/ESE-Wahaj/counterpart-server",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://counter-part.org/about/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://counter-part.org/mcp"
+    },
     {
       "type": "streamable-http",
       "url": "https://counter-part.org/mcp/{team}/{project}",
       "variables": {
-        "team": { "description": "The name of your team, as in the address of your project. Create one free at https://counter-part.org/signup", "isRequired": true },
-        "project": { "description": "The name of your project, as in its address", "isRequired": true }
+        "team": {
+          "description": "The name of your team, as in the address of your project. Create one free at https://counter-part.org/signup",
+          "isRequired": true
+        },
+        "project": {
+          "description": "The name of your project, as in its address",
+          "isRequired": true
+        }
       }
     }
   ]
