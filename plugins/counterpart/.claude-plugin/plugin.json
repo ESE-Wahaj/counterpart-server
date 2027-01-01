@@ -1,0 +1,20 @@
+{
+  "name": "counterpart",
+  "version": "1.1.0",
+  "description": "Claude knows what your team decided, what teammates are doing and what must keep working, and looks it up by itself.",
+  "author": {
+    "name": "Counterpart",
+    "url": "https://counter-part.org"
+  },
+  "homepage": "https://docs.counter-part.org/agent-setup",
+  "repository": "https://github.com/ESE-Wahaj/counterpart-server",
+  "keywords": [
+    "mcp",
+    "team",
+    "memory",
+    "decisions",
+    "handoff"
+  ],
+  "privacyPolicyUrl": "https://counter-part.org/privacy/",
+  "license": "BUSL-1.1"
+}

@@ -26,6 +26,18 @@ Everyone on a team has an AI agent now. Each agent knows only its own person's f
 |---|---|
 | ![Overview of a project](docs/images/overview.jpg) | ![Map of a project](docs/images/map.jpg) |
 
+## Connect your AI with one address
+
+```
+https://counter-part.org/mcp
+```
+
+Give this to any app that takes an MCP server. Your browser opens, you press **Allow**, and your AI knows all your projects. For one project only, use the address your browser shows when that project is open.
+
+In Claude Code, `/plugin install counterpart --marketplace ESE-Wahaj/counterpart-server` does the same. Every agent on your computer at once: `npx -y --allow-remote=root https://counter-part.org/counterpart.tgz connect https://counter-part.org`
+
+[Step by step, for each app](https://docs.counter-part.org/connect/)
+
 ## Start in five minutes
 
 You need Docker, a domain that points to the computer, and ports 80 and 443.

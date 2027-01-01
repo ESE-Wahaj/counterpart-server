@@ -1,0 +1,8 @@
+{
+  "name": "counterpart",
+  "description": "Counterpart for Claude Code: the shared memory of your team's projects",
+  "owner": { "name": "Counterpart", "url": "https://counter-part.org" },
+  "plugins": [
+    { "name": "counterpart", "source": "./plugins/counterpart", "description": "Claude knows what your team decided, what teammates are doing and what must keep working, and looks it up by itself." }
+  ]
+}
