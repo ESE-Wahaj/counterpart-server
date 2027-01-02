@@ -58,7 +58,7 @@ export async function startMcp(root: string) {
   const share = async (message: string) => {
     const config = trustedConfig(root, loadLocal(root)); let checked = "";
     const r = await new Workspace(root, api).publish(message, async () => { const c = await checkBeforeSharing(root, api, config); checked = c.detail; return c; });
-    return r.status === "published" ? { shared_as_version: r.snapshot.id, message, checks: r.snapshot.checks, what_was_checked: checked.slice(0, 6000) } : r;
+    return r.status === "published" ? { shared_as_version: r.snapshot.id, message, checks: r.snapshot.checks, what_was_checked: checked.slice(0, 6000), ...(r.notice ? { look_at_this: r.notice } : {}) } : r;
   };
   const note = async (title: string) => { const n = (await api.get<any[]>("notes")).find((x) => x.title.toLowerCase() === title.trim().toLowerCase()); return n ? api.get(`notes/${n.number}`) : null; };
   process.on("exit", () => hold.end(root, session));

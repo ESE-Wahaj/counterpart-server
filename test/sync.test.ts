@@ -185,3 +185,9 @@ test("five people sharing at once all get through, with checks repeated as littl
   assert.ok(checks <= 10, `${checks} checks`);
   assert.equal(Object.keys((await people[0]!.api.get("changes?from=0")).files).length, 6);
 });
+test("a second database change with the same number is shared with a warning, once", async (c) => {
+  const { a, b } = await pair(c);
+  write(a.root, { "db/0007_orders.sql": "SELECT 1;\n" }); const one: any = await a.ws.publish("orders", pass); assert.equal(one.status, "published"); assert.equal(one.notice, undefined);
+  write(b.root, { "db/0007_coupons.sql": "SELECT 2;\n" }); const two: any = await b.ws.publish("coupons", pass); assert.equal(two.status, "published"); assert.match(two.notice, /0007_coupons\.sql and db\/0007_orders\.sql have the same number/);
+  write(b.root, { "db/0007_coupons.sql": "SELECT 3;\n" }); assert.equal((await b.ws.publish("again", pass) as any).notice, undefined);
+});

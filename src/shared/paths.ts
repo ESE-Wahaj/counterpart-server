@@ -46,3 +46,17 @@ export function risksOf(changes: { path: string; before: string | null; after: s
 
 const KEYS = (cases as [string, string][]).map(([name, source]) => [name, new RegExp(source)] as const);
 export const findKey = (text: string): string | null => KEYS.find(([, re]) => re.test(text))?.[0] ?? null;
+
+/** The number a database change runs by: 7 for `db/0007_orders.sql`. Other languages count only inside a folder for migrations. */
+function migration(path: string) {
+  const at = path.lastIndexOf("/"), dir = path.slice(0, at + 1), m = /^[vV]?(\d+)[_.-]+(.*)\.(sql|py|js|ts|rb)$/.exec(path.slice(at + 1));
+  if (!m || (m[3] !== "sql" && !/(^|\/)migrat(ions?|e)\//.test(dir))) return null;
+  // One change is often two files: how to do it, and how to take it back.
+  return { key: `${dir} ${m[1]!.replace(/^0+(?=\d)/, "")}`, name: m[2]!.replace(/[._-](up|down|undo|revert|rollback)$/i, "") };
+}
+/** Says so when a new database change has the same number as another one in its folder. Then the order in which they run is luck. */
+export function sameNumber(fresh: string[], all: string[]): string | undefined {
+  const lines = new Set<string>();
+  for (const f of fresh) { const m = migration(f); if (!m) continue; for (const o of all) { const n = o === f ? null : migration(o); if (n && n.key === m.key && n.name !== m.name) lines.add(`${[f, o].sort().join(" and ")} have the same number.`); } }
+  return lines.size ? `${[...lines].slice(0, 5).join(" ")} Nobody can say which of them runs first. Give one the next free number, unless it is meant like this.` : undefined;
+}

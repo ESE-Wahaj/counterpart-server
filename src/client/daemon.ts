@@ -104,6 +104,7 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
         const config = trustedConfig(root, local);
         result = await ws.publish(`Update ${dirty.slice(0, 3).join(", ")}${dirty.length > 3 ? ` and ${dirty.length - 3} more` : ""}`, () => checkBeforeSharing(root, api, config), { auto: true });
       } catch (e) { if (!(e instanceof Untrusted)) throw e; report(`Needs you: ${e.message}`); return dirty; }
+      if (result.status === "published" && result.notice) log(`Look at this: ${result.notice}`);
       if (result.status === "published") report(`Shared version ${result.snapshot.id}${result.snapshot.checks === "none" ? " (no checks are set up)" : ", checks passed"}`);
       else if (result.status === "nothing") report("In sync");
       else if (result.status === "busy") report(result.detail);
