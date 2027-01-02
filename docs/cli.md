@@ -8,16 +8,28 @@ Every command of the `counterpart` program. Commands that work on a project must
 npm install -g --allow-remote=root https://your-server/counterpart.tgz
 ```
 
+**Without npm, or when npm refuses.** The program is one file and needs nothing but Node. Download it, compare its fingerprint, and start it:
+
+```
+curl -O https://your-server/counterpart.tgz
+curl https://your-server/counterpart.tgz.sha256
+tar -xzf counterpart.tgz
+node package/cli.js help
+```
+
+The fingerprint of your copy: `sha256sum counterpart.tgz` on Linux, `shasum -a 256 counterpart.tgz` on a Mac, `Get-FileHash counterpart.tgz` in PowerShell. To have the short command `counterpart` too, install the file you checked: `npm install -g ./counterpart.tgz`.
+
 npm 12 and newer install from a web address only when you allow it. `--allow-remote=root` allows it for this one program and nothing else. Older versions ignore it, at most with a warning.
 
 ## Set up
 
 | Command | Does |
 |---|---|
+| `counterpart connect [address]` | Connects every AI agent on this computer by address, without a folder. With a project's address only that one, without an address all your projects. Your browser asks you to allow it. `--no-open` only prints what to do. Safe to run again |
 | `counterpart setup https://your-server/team/project` | Everything in one go: signs in, connects this folder and every AI agent on this computer, shows the project's commands, starts. Safe to run again |
 | `counterpart join https://your-server/invite/...` | From a teammate's link to working agents: signs in, accepts the invitation with one yes in the browser, fetches the code, connects every AI agent here. In a folder that is in use it makes a new one next to the other files |
 | `counterpart doctor` | Checks Node, Git, the server, your sign-in, the clock and your agents, and says how to correct each problem |
-| `counterpart login https://your-server` | Signs in on this computer, confirmed in your browser |
+| `counterpart login` | Signs in on this computer, confirmed in your browser. Without an address it uses the folder's server, then the one you used last, then counter-part.org. For your own server: `counterpart login https://your-server` |
 | `counterpart logout` | Signs out on this computer. Linked folders keep working |
 | `counterpart link team/project` | Connects this folder to a project. Without a name, it lets you choose |
 | `counterpart start` | Keeps this folder in step, and handles requests. Stop it with Ctrl C |
@@ -57,10 +69,25 @@ npm 12 and newer install from a web address only when you allow it. `--allow-rem
 | `counterpart goal "Name" "What should be true"` | Sets a goal for the server agent |
 | `counterpart goals` | Shows how far every goal is |
 | `counterpart decisions` | Prints the decisions of your team. With `--write` it puts them into `AGENTS.md`, between two marks, and leaves the rest of the file alone. For agents that are not connected |
-| `counterpart vault save my-vault` | Writes everything the team knows into a folder, for Obsidian |
-| `counterpart vault add my-notes` | Brings in Markdown notes you already have. With `--dry-run` it only says what would happen |
+| `counterpart vault save my-vault` | Writes everything the team knows into a folder, for Obsidian. A file you changed there is left alone, and named |
+| `counterpart vault add my-notes` | Brings in an Obsidian vault, with folders, properties, links and pictures. With `--dry-run` it only says what would happen |
+| `counterpart vault sync my-vault` | Both ways: your changes go to the team, theirs come to you. With `--watch` it goes on by itself |
 | `counterpart report` | Times and results so far, measured from the record |
 | `counterpart report --csv > results.csv` | The same, for a spreadsheet |
+
+### Test computers
+
+These run on a [test computer](testing.md), with `COUNTERPART_PROJECT` and `COUNTERPART_TOKEN` set.
+
+| Command | Does |
+|---|---|
+| `counterpart tester --run "node run-tests.mjs"` | Waits until somebody asks for a run, then starts your command. `--minutes 300` changes how long it may take, and `--no-wait` looks once and ends |
+| The same with `--check "node ready.mjs"` | Also asks your own check now and then [whether it can test](testing.md#check-that-it-can-test) |
+| The same with `--kit` | Runs inside the team's shared [test scripts](testing.md#keep-the-test-scripts-in-one-place), always the newest version |
+| `counterpart tester check --run "node ready.mjs"` | Only that check, once |
+| `counterpart tester report result.json` | Sends the result of a run, with the pictures and logs it names |
+| `counterpart tester attach 12 checkout/pay shot.png` | Adds a picture or log to a problem of run 12 |
+| `counterpart tester kit push testlab/` | Sends test scripts. From your own linked folder, not from the test computer |
 
 ### Promises
 
@@ -85,7 +112,7 @@ These also run on a build machine without a linked folder. See [Promises](promis
 | `counterpart chats on` | Keeps them from now on, only for you. With `--share`, for the whole project |
 | `counterpart chats off` | Stops |
 
-More: [Chats](chats.md).
+More: [AI chats](chats.md).
 
 ## While you wait
 
@@ -99,11 +126,18 @@ Answers the calls you asked a teammate for, as agreed. Everything else goes to t
 
 | Command | Does |
 |---|---|
-| `counterpart secret set NAME` | Asks for the value, or reads it from a pipe |
-| `counterpart secret grant NAME Sara` | Lets Sara use it, on every computer she has connected now |
+| `counterpart secret set NAME` | Asks for the value, or reads it from a pipe. Everybody who had the old value gets the new one. `--only-me` prevents that. Also `--for "what it is for"` and `--remind 90` |
+| `counterpart secret give NAME Sara` | Lets Sara use it, on all computers Sara connects. `--these`: only the ones there now. `--days 30`, `--uses 20`, `--once` |
+| `counterpart secret reveal NAME` | Opens what you were given once. It is on your clipboard for 30 seconds |
+| `counterpart secret grant NAME --test-computer "Test PC"` | Gives it to a [test computer](testing.md#logins-for-test-accounts), only while a run lasts. `revoke` takes it back |
 | `counterpart secret revoke NAME Sara` | Takes it back |
-| `counterpart secret list` | Names, owners and who can use them |
+| `counterpart secret list` | Names, owners, who can use them and when they last did |
 | `counterpart run -- npm start` | Runs a program with your secrets in its environment |
+| `counterpart run --as-define KEY=NAME -- flutter run` | Adds `--dart-define=KEY=value`. With one name, both are the same |
+| `counterpart run -- tool --key={{NAME}}` | Puts the value there |
+| `counterpart run --with NAME -- npm start` | Stops if that secret is not there |
+
+More: [Secrets](secrets.md). `secret grant` from earlier versions still works, for the computers somebody has now.
 
 ## Run a server
 

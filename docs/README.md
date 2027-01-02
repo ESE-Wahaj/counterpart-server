@@ -52,7 +52,10 @@ flowchart LR
 | Try it, or join a team | [Quick start](quick-start.md) |
 | Know what to do each day | [Daily use](guide.md) |
 | Understand what happens when two people edit at once | [Two people at the same time](two-people.md) |
-| Connect Claude Code, Codex, Cursor or another agent | [Set up each agent](agent-setup.md) |
+| Connect Claude, Codex, Cursor or another agent, once for all projects | [Connect your AI](connect.md) |
+| Connect an agent to one project only | [Set up each agent](agent-setup.md) |
 | Run your own server | [With Docker](deploy.md) or [without Docker](without-docker.md) |
+| Have a computer of your own test the project | [Test computers](testing.md) |
+| Keep test cases, records or any list as a shared table | [Sheets](sheets.md) |
 | Look up a command | [Command line](cli.md) |
 | Fix a problem | [Troubleshooting](troubleshooting.md) |

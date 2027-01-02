@@ -168,6 +168,7 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
             let others: Vec<String> = sqlx::query_scalar("DELETE FROM other_logins WHERE user_id = $1 RETURNING auth_id").bind(&id).fetch_all(&mut *tx).await?;
             run!(&mut *tx, "DELETE FROM orgs o WHERE o.person = $1 OR (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = $1) AND NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id <> $1))", &id);
             for sql in ["DELETE FROM org_members WHERE user_id = $1", "DELETE FROM project_members WHERE user_id = $1", "DELETE FROM tokens WHERE user_id = $1", "DELETE FROM reset_links WHERE user_id = $1", "DELETE FROM presence WHERE user_id = $1", "DELETE FROM chats WHERE user_id = $1", "DELETE FROM licence_orders WHERE user_id = $1", cut] { sqlx::query(sql).bind(&id).execute(&mut *tx).await?; }
+            run!(&mut *tx, "DELETE FROM invites WHERE email IS NOT NULL AND mailbox(email) = mailbox($1)", &email);
             run!(&mut *tx, "UPDATE users SET name = 'Someone who left', email = 'removed-' || id || '@removed.invalid', pass = '', auth_id = NULL, ways = NULL, paused = now_ms() WHERE id = $1", &id);
             // Last, so nothing is lost there when something here refuses.
             for a in auth_id.iter().chain(&others) { crate::identity::forget(&app, a).await?; }

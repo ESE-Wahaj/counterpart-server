@@ -73,7 +73,7 @@ test("the switches work at once, on every server, and outlive a restart", async 
   const id = (await bo.api.post("requests", { title: "Login", need: "x", to: "Ann" })).id; await ann.browser.post(`requests/${id}/approve`);
   await set({ building: false, message: "Back at nine", openSignup: false, projectMb: 1 });
   await assert.rejects(ann.api.post(`requests/${id}/claim`), (e: any) => e.status === 409 && /stopped AI building/.test(e.message));
-  assert.deepEqual((await bo.browser.get("/me")).server, { message: "Back at nine", building: false });
+  assert.deepEqual((await bo.browser.get("/me")).server, { message: "Back at nine", building: false, address: w.url, share: null });
   await assert.rejects(w.signup("Cy"), /need an invite/);
   write(ann.root, { "big.txt": "x".repeat(700) + Math.random(), "b.bin": Array.from({ length: 160_000 }, () => Math.random()).join("") }); await assert.rejects(ann.ws.publish("big", pass), /used all of its storage/);
   await w.halt(); await w.boot(); assert.equal((await fetch(`${w.url}/api/about`).then((r) => r.json())).openSignup, false);

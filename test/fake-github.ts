@@ -12,11 +12,11 @@ interface Pull { number: number; title: string; body: string; head: string; base
 export async function fakeGitHub(repo = "acme/shop") {
   const port = await freePort(), url = `http://127.0.0.1:${port}`, token = `ghp_${randomBytes(12).toString("hex")}`;
   const blobs = new Map<string, Buffer>(), trees = new Map<string, Files>(), commits = new Map<string, Commit>(), refs = new Map<string, string>(), pulls: Pull[] = [];
-  const statuses: { sha: string; state: string; description: string }[] = [], deployments: any[] = [], calls: string[] = [];
+  const statuses: { sha: string; state: string; description: string }[] = [], deployments: any[] = [], issues: any[] = [], calls: string[] = [];
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
   const app = { id: 4242, slug: "counterpart-test", client_id: "Iv1.test", client_secret: randomBytes(8).toString("hex"), webhook_secret: randomBytes(8).toString("hex"), minted: 0 };
   const installToken = `ghs_${randomBytes(12).toString("hex")}`, userToken = `ghu_${randomBytes(12).toString("hex")}`;
-  const state = { /** How long each answer takes, in milliseconds. */ slow: 0, /** Happens once, right after somebody has read a branch. */ afterBranch: null as null | (() => void), down: false, protected: false, push: true };
+  const state = { /** How long each answer takes, in milliseconds. */ slow: 0, /** Happens once, right after somebody has read a branch. */ afterBranch: null as null | (() => void), down: false, protected: false, push: true, /** Whether issues may be written. */ issues: true };
 
   const blob = (d: Buffer) => { const sha = git("blob", d); blobs.set(sha, d); return sha; };
   const tree = (f: Files) => { const list = [...f].sort(([a], [b]) => (a < b ? -1 : 1)), sha = git("tree", Buffer.from(JSON.stringify(list))); trees.set(sha, new Map(list)); return sha; };
@@ -73,6 +73,14 @@ export async function fakeGitHub(repo = "acme/shop") {
     if (p === "/deployments") return say(200, deployments.toReversed());
     if ((r = /^\/deployments\/(\d+)\/statuses$/.exec(p))) return say(200, [deployments.find((d) => d.id === Number(r![1])).status]);
     if ((r = /^\/statuses\/(\w+)$/.exec(p))) { statuses.push({ sha: r[1]!, ...body }); return say(201, {}); }
+    if (p === "/labels" || p.startsWith("/issues")) {
+      if (!state.issues) return no(403, "Resource not accessible by integration");
+      if (p === "/labels") return no(422, "Validation Failed");
+      if (p === "/issues") { const x = { number: 100 + issues.length, state: "open", comments: [], ...body }; issues.push(x); return say(201, { number: x.number, html_url: `${url}/${repo}/issues/${x.number}` }); }
+      const x = issues.find((i) => i.number === Number(p.split("/")[2])); if (!x) return no(404, "Not Found");
+      if (p.endsWith("/comments")) x.comments.push(body.body); else Object.assign(x, body); return say(200, {});
+    }
+    if ((r = /^\/commits\/(\w+)$/.exec(p))) { const full = [...commits.keys()].find((k) => k.startsWith(r![1]!)); return full ? say(200, { sha: full }) : no(422, "No commit found"); }
     if (!refs.size) return no(409, "Git Repository is empty.");
     if ((r = /^\/git\/ref\/heads\/(.+)$/.exec(p))) { const sha = refs.get(r[1]!), then = state.afterBranch; state.afterBranch = null; then?.(); return sha ? say(200, { ref: `refs/heads/${r[1]}`, object: { type: "commit", sha } }) : no(404, "Not Found"); }
     if ((r = /^\/git\/refs\/heads\/(.+)$/.exec(p)) && m === "PATCH") {
@@ -103,5 +111,5 @@ export async function fakeGitHub(repo = "acme/shop") {
   const server = createServer((q, s) => void handle(q, s).catch((e) => { s.writeHead(500); s.end(String(e)); }));
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
   const hook = (to: string, event: string, body: any, secret = app.webhook_secret) => { const data = JSON.stringify(body); return fetch(`${to}/github/webhook`, { method: "POST", headers: { "content-type": "application/json", "x-github-event": event, "x-hub-signature-256": `sha256=${createHmac("sha256", secret).update(data).digest("hex")}` }, body: data }); };
-  return { url, token, repo, push, text, files, refs, pulls, statuses, deployments, calls, state, app, open, mergePull, hook, end: () => { server.closeAllConnections(); server.close(); } };
+  return { url, token, repo, push, text, files, refs, pulls, statuses, deployments, issues, calls, state, app, open, mergePull, hook, end: () => { server.closeAllConnections(); server.close(); } };
 }

@@ -2,12 +2,14 @@
 
 A promise is a set of example calls that a teammate relies on. Every agent is told to keep them working.
 
-There are two ways to get one:
+To try calls by hand first, see [Try your API](calls.md). There are three ways to get a promise:
 
 | Where it comes from | How it is checked |
 |---|---|
 | A request with [example calls](asking.md#example-calls) that is finished | Before every share. A change that breaks it cannot be shared |
 | An API you already have, [imported](#import-an-api-you-already-have) from Postman or OpenAPI | On a running copy of your app, [when you ask](#check-on-a-running-app) or in your build |
+
+The third way: press **Make it a promise** on a [saved call](calls.md) that works.
 
 ## Import an API you already have
 

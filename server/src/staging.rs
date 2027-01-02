@@ -129,7 +129,7 @@ async fn store(app: &App, p: &str, n: i32, works: Option<bool>, detail: &str) ->
     Ok(())
 }
 /// These belong to the connection itself, and a promise may not choose them.
-const SET_BY_US: [&str; 6] = ["host", "content-length", "connection", "transfer-encoding", "upgrade", "te"];
+pub const SET_BY_US: [&str; 6] = ["host", "content-length", "connection", "transfer-encoding", "upgrade", "te"];
 async fn call(http: &reqwest::Client, base: &Url, c: &Value, method: &str, path: &str, secret: Option<&(String, String)>) -> Option<String> {
     let Some(to) = Url::parse(&format!("{}{path}", base.as_str().trim_end_matches('/'))).ok().filter(|u| u.origin() == base.origin()) else { return Some("the path leads away from the app".into()) };
     let mut r = http.request(method.parse().ok()?, to);
@@ -150,7 +150,7 @@ async fn call(http: &reqwest::Client, base: &Url, c: &Value, method: &str, path:
     match serde_json::from_slice::<Value>(&body) { Ok(v) => mismatch(expected, Some(&v), "response").map(hide), Err(_) => Some(hide(format!("expected JSON but got: {}", said.chars().take(200).collect::<String>()))) }
 }
 /// The same comparison as on people's computers (src/shared/contract.ts): extra fields are fine, "<string>" matches by type.
-fn mismatch(want: &Value, got: Option<&Value>, at: &str) -> Option<String> {
+pub fn mismatch(want: &Value, got: Option<&Value>, at: &str) -> Option<String> {
     if let Some(kind) = want.as_str().and_then(|s| s.strip_prefix('<')).and_then(|s| s.strip_suffix('>')).filter(|k| ["string", "number", "boolean", "array", "object", "any"].contains(k)) {
         let is = match got { None => "undefined", Some(Value::Null) => "null", Some(Value::Bool(_)) => "boolean", Some(Value::Number(_)) => "number", Some(Value::String(_)) => "string", Some(Value::Array(_)) => "array", Some(Value::Object(_)) => "object" };
         return if kind == "any" { got.is_none().then(|| format!("{at} is missing")) } else { (is != kind).then(|| format!("{at} should be a {kind} but was {is}")) };

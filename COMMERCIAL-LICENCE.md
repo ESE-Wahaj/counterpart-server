@@ -27,7 +27,7 @@ This is the short agreement behind a Counterpart licence key. The words "you" an
 
 ## If a key ends
 
-A key only ends if it has an end date, or if its payment was sent back. Nobody is locked out and nothing is deleted. New people can still join for 30 days after it ends. After that, new people wait until there is a new key.
+A key only ends if it has an end date, or if its payment was sent back. Nobody is locked out and nothing is deleted. After an end date, new people can still join for 30 days. After a refund, new people wait right away until there is a new key.
 
 ## Your code stays yours
 
@@ -35,4 +35,4 @@ A licence gives us no right to your code, your notes or your conversations. On y
 
 ## What we promise, and what we do not
 
-Counterpart is given as it is. We fix faults as well as we can, but we do not promise that it never fails, and we are not responsible for lost work or lost income. Keep backups. Where the law gives you rights that an agreement cannot take away, you keep them. If the key you paid for does not work and we cannot fix that, you get your money back.
+Counterpart is given as it is. We fix faults as well as we can, but we do not promise that it never fails, and we are not responsible for lost work or lost income. Keep backups. Where the law gives you rights that an agreement cannot take away, you keep them. You can have all your money back within 14 days after you paid, for any reason. After that, you get it back if the key you paid for does not work and we cannot fix it.

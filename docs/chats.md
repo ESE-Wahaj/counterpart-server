@@ -1,4 +1,4 @@
-# Chats
+# AI chats
 
 A version shows **what** changed. The conversation behind it shows **why**. Counterpart can keep the conversations you have with your agents, and connects each one to the versions, requests and pull requests it led to.
 
@@ -52,7 +52,7 @@ Only you can share a conversation, in the app. An agent cannot do it for you. Yo
 
 ## Find one
 
-Open **Chats** and search for a word, a person, an agent. Also:
+Open **AI chats** and search for a word, a person, an agent. Also:
 
 - **Versions**: each version shows the conversations behind it.
 - **Code**: open a file, then **History**, to see the conversations that changed it.

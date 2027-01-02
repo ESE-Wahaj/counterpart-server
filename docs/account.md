@@ -39,17 +39,39 @@ Web addresses follow the same order: `https://your-server/team/project`.
 ## Invite people
 
 1. Open **People** in the project and press **Invite**.
-2. Choose what they can do and what they work on. You can also set a [rule for their AI](rules.md).
-3. Send the link yourself, privately. If the server can send email, you can type the person's address and Counterpart sends it.
+2. Type their email address. If the server can send email, Counterpart sends them the link. Without an address you get a link that anybody can use, so send it privately.
+3. Choose what they can do and what they work on. You can also set a [rule for their AI](rules.md).
 
 | Setting | Meaning |
 |---|---|
+| Their email | Only the account with this address can use the invitation, and only once |
+| How many people can use it | For a link without an address: 1 to 200. Normally 1 |
 | They can | What the person may do. See the table below |
 | What they work on | Agents read this to know who to ask. Write "web and API", not "developer" |
-| How many people can use it | 1 to 200. Normally 1 |
-| Only for this email | The account that uses the link must have this address |
 
-The link works for 7 days. The person sees the role, the work and the rule before they join. Open invitations are listed under **People**, where you can withdraw them.
+The invitation works for 7 days. The person sees the role, the work and the rule before they join.
+
+### When nobody came yet
+
+Under **People** you see everybody who was invited and is not here yet. An invitation that ended or was refused stays there for 30 days.
+
+| Button | What it does |
+|---|---|
+| Send again | Sends a new email with a new link, for 7 new days |
+| New link | Gives you a new link to send yourself |
+| Withdraw | Ends the invitation at once |
+
+A new link always ends the old one. You can also press **Invite** again with the same address: the person then has one invitation, with your newest choices. One address gets at most a few emails a day. After that you still get the link.
+
+An invitation also ends when the person who made it may not invite people any more. Another admin can send it again.
+
+### When you are invited
+
+Sign in with the invited address. The invitation is on your first page and under **Account**, also if you never got the email. You see who invites you and what you get, then press **Join** or **No, thanks**. The team sees if you said no.
+
+After you join, **First steps** opens and leads you to a working AI, one step at a time. See [Connect your AI](connect.md#first-steps-for-each-member).
+
+This needs a server that checks email addresses, such as counter-part.org. Elsewhere, open the link you were sent.
 
 ## Roles
 
@@ -64,6 +86,8 @@ The link works for 7 days. The person sees the role, the work and the rule befor
 | Member | See the projects they were added to |
 | Admin | Do everything in every project, invite people, read the audit log |
 | Owner | The same, and make other owners |
+
+Only an owner can make somebody an admin of the team. The app asks before anybody becomes an admin. **Settings**, **Who changed what** shows the project's admins every change to people, tools and rules, with name and time.
 
 ## Remove somebody
 
@@ -82,6 +106,7 @@ Open **Account** to see every browser and computer that is signed in, and press 
 | Browser | 30 days |
 | Terminal sign-in (`counterpart login`) | 90 days. Folders that are already linked go on working |
 | Linked folder | When you end it, or leave the project |
+| AI for many projects | The time you chose, or 30 days without use |
 
 ## Forgotten password
 

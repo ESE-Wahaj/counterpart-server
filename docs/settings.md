@@ -18,7 +18,7 @@ With Docker, set the ones marked **.env** in the file `.env`. `docker-compose.ym
 | `MAX_PROJECTS` **.env** | `0` | Most projects one person may create. `0` means no limit |
 | `SERVER_STORAGE_MB` **.env** | `0` | Largest size of the whole database. `0` means no limit |
 | `DB_CONNECTIONS` **.env** | `20` | Database connections for each copy of the server |
-| `SERVER_KEY` **.env** | none | At least 32 random characters. Locks saved keys: the access to GitHub, the sign-in of a test server, and the address for news. If it is lost, enter them again |
+| `SERVER_KEY` **.env** | none | At least 32 random characters. Locks saved keys: the access to GitHub, the sign-in of a test server, hidden values for API calls, keys for language models, and the address for news. If it is lost, enter them again |
 | `CALL_PRIVATE` **.env** | `0` | `1` lets the server call `http` and private addresses when it checks promises or sends news. Only for your own server, and only if you trust every admin of a project on it |
 | `MCP_ORIGINS` **.env** | none | Websites that may call the MCP address from a browser, **separated by spaces**. Agents do not need this |
 | `RESEND_KEY`, `MAIL_FROM` **.env** | none | Send invitations by email through [Resend](https://resend.com). See [Sign in and email](sign-in.md) |
@@ -60,6 +60,7 @@ It needs at least one AI that can sign in. Keys, tokens and passwords are remove
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `COUNTERPART_DEFAULT_SERVER` | `https://counter-part.org` | Where `counterpart login` goes when nobody names a server |
 | `COUNTERPART_HOME` | `.counterpart` in your home folder | Where the sign-in, separate copies and the server's own data are kept |
 | `COUNTERPART_SERVER` | the built program | Another server program for `counterpart server` to start |
 

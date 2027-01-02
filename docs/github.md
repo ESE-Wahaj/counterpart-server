@@ -27,6 +27,7 @@ It has short-lived access, and gets news at once.
 | Contents | Read and write |
 | Pull requests | Read and write |
 | Commit statuses | Read and write |
+| Issues | Read and write. Only if [test problems](testing.md#on-github) should become issues |
 | Deployments | Read |
 
 3. Paste it on the GitHub page, with the repository as `owner/name`.

@@ -13,6 +13,8 @@ flowchart LR
   L -->|errors| C
 ```
 
+For agents that find out, review or divide work, and need no computer of their own, see [Your own agents](your-agents.md).
+
 ## Set up the project's brain
 
 | Step | Where | What |

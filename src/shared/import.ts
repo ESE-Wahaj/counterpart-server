@@ -1,8 +1,9 @@
 import type { ContractCase } from "./types.ts";
+import { type Example, keep } from "./answers.ts";
 import { readYaml } from "./yaml.ts";
 
 /** One call found in a file. `left` says what a person still has to fill in, `note` what was changed or guessed. */
-export interface Found { group: string; call: ContractCase; left: string[]; note: string[] }
+export interface Found { group: string; call: ContractCase; left: string[]; note: string[]; answers?: Example[] }
 export interface Read { kind: "Postman" | "OpenAPI"; title: string; base: string; found: Found[]; skipped: string[] }
 type Any = Record<string, any>;
 
@@ -41,6 +42,7 @@ export function readApi(text: string): Read {
   throw new Error("This is not a Postman collection (version 2) or an OpenAPI file. In Postman: the three dots beside the collection, More, Export.");
 }
 
+const json5 = (s: unknown) => { try { JSON.parse(String(s)); return true; } catch { return false; } };
 function postman(d: Any): Read {
   const vars = new Map<string, string>(), found: Found[] = [], skipped: string[] = [], bases = new Map<string, number>(), from = new Map<Found, string>();
   for (const v of d.variable ?? []) if (v?.key && !PRIVATE.test(v.key) && v.value !== undefined && v.value !== "") vars.set(v.key, String(v.value));
@@ -73,7 +75,7 @@ function postman(d: Any): Read {
     const status = good?.code ?? (tested ? Number(tested[1]) : method === "POST" ? 201 : method === "DELETE" ? 204 : 200); let json: unknown;
     if (good?.body) try { const b = JSON.parse(good.body); json = shapeOf(b); } catch { /* not JSON, so only the status counts */ }
     if (!good && !tested) note.push(`The file does not say what comes back, so ${status} is a guess`);
-    const f: Found = { group, call: { name: name || `${method} ${path}`, method, path, ...(Object.keys(headers).length ? { headers } : {}), ...(body !== undefined ? { body } : {}), expect: { status, ...(json !== undefined ? { json } : {}) } }, left: holes(path), note: [...new Set(note)] }; found.push(f); from.set(f, host);
+    const f: Found = { group, call: { name: name || `${method} ${path}`, method, path, ...(Object.keys(headers).length ? { headers } : {}), ...(body !== undefined ? { body } : {}), expect: { status, ...(json !== undefined ? { json } : {}) } }, left: holes(path), note: [...new Set(note)], ...(saved.length ? { answers: saved.slice(0, 20).map((x: Any) => ({ ...keep({ status: x.code, kind: json5(x.body) ? "application/json" : "text/plain", body: String(x.body ?? "") }), name: String(x.name ?? "").slice(0, 100) })) } : {}) }; found.push(f); from.set(f, host);
   }
   walk(d.item, "", 0);
   const base = [...bases].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
@@ -96,11 +98,11 @@ function openapi(d: Any): Read {
   }
   const sampled = (raw: any): unknown => { const s = whole(raw); return s.example ?? s.examples?.[0] ?? s.default ?? s.const ?? s.enum?.[0]; };
   /** Something that fits, to send. */
-  function sample(raw: any, note: string[], deep = 0): unknown {
-    const s = whole(raw), given = sampled(s); if (given !== undefined) return given; if (s.oneOf || s.anyOf) return sample((s.oneOf ?? s.anyOf)[0], note, deep + 1);
+  function sample(raw: any, note: string[], deep = 0, all = false): unknown {
+    const s = whole(raw), given = sampled(s); if (given !== undefined) return given; if (s.oneOf || s.anyOf) return sample((s.oneOf ?? s.anyOf)[0], note, deep + 1, all);
     const { type } = typeOf(s);
-    if (type === "object" || s.properties) return deep > 4 ? {} : Object.fromEntries((s.required ?? []).filter((k: string) => obj(s.properties) && Object.hasOwn(s.properties, k) && !whole(s.properties[k]).readOnly).map((k: string) => [k, sample(s.properties[k], note, deep + 1)]));
-    if (type === "array") return s.minItems && deep < 5 ? [sample(s.items, note, deep + 1)] : [];
+    if (type === "object" || s.properties) return deep > 4 ? {} : Object.fromEntries((all ? Object.keys(s.properties ?? {}).slice(0, 60) : s.required ?? []).filter((k: string) => obj(s.properties) && Object.hasOwn(s.properties, k) && !whole(s.properties[k])[all ? "writeOnly" : "readOnly"]).map((k: string) => [k, sample(s.properties[k], note, deep + 1, all)]));
+    if (type === "array") return (all || s.minItems) && deep < 5 ? [sample(s.items, note, deep + 1, all)] : [];
     note.push("What it sends is made up from the description, so look at it"); if (type === "integer" || type === "number") return s.minimum ?? 1; if (type === "boolean") return true;
     return ({ email: "someone@example.com", date: "2026-01-01", "date-time": "2026-01-01T00:00:00Z", uuid: "00000000-0000-4000-8000-000000000000", uri: "https://example.com" } as Record<string, string>)[s.format] ?? "example".padEnd(s.minLength ?? 0, "x").slice(0, s.maxLength ?? 1000);
   }
@@ -126,8 +128,11 @@ function openapi(d: Any): Read {
       }
       const answers = Object.entries(op.responses ?? {}).map(([k, v]) => [/^[1-5]XX$/i.test(k) ? Number(k[0]) * 100 : Number(k), follow(v)] as const).filter(([k]) => k >= 100), pick = answers.filter(([k]) => k >= 200 && k < 300).sort((a, b) => a[0] - b[0])[0] ?? answers.filter(([k]) => k >= 300 && k < 400)[0];
       const status = pick?.[0] ?? 200, media = jsonOf(pick?.[1]?.content), schema = media?.schema ?? pick?.[1]?.schema, example = exampleOf(media); if (!pick) note.push("The file does not say what comes back, so 200 is a guess");
+      // Every answer the file describes, with all its fields. The names of the statuses say what they are for.
+      const told = answers.flatMap(([code, r]): Example[] => { const inside = obj(r?.content) ? Object.entries(r.content as Any).slice(0, 4) : [], about = String(r?.description ?? "").slice(0, 500); if (!inside.length) return [{ ...keep({ status: code, body: r?.schema ? JSON.stringify(sample(r.schema, [], 0, true)) : "" }), ...(r?.schema ? { kind: "application/json" } : {}), about }];
+        return inside.flatMap(([kind, m]: [string, any]) => { const many = Object.entries(m?.examples ?? {}).slice(0, 4).map(([n, x]) => [n, (follow(x) as Any)?.value] as const).filter(([, v]) => v !== undefined), list = many.length ? many : [["", m?.example ?? (m?.schema ? sample(m.schema, [], 0, true) : undefined)] as const]; return list.map(([n, v]) => { const e = keep({ status: code, kind, body: v === undefined ? "" : typeof v === "string" && !/json/.test(kind) ? v : JSON.stringify(v) }); return { ...e, name: n.slice(0, 100) || e.name, about }; }); }); }).slice(0, 20);
       const json = schema ? shape(schema) : example !== undefined ? shapeOf(example) : undefined;
-      found.push({ group: String(op.tags?.[0] ?? path.split("/").find((x) => x && !/^(\{|api$|v\d+$)/.test(x)) ?? "Calls"), call: { name, method, path: to, ...(Object.keys(headers).length ? { headers } : {}), ...(body !== undefined ? { body } : {}), expect: { status, ...(json !== undefined && json !== "<any>" ? { json } : {}) } }, left: holes(to), note: [...new Set(note)] });
+      found.push({ group: String(op.tags?.[0] ?? path.split("/").find((x) => x && !/^(\{|api$|v\d+$)/.test(x)) ?? "Calls"), call: { name, method, path: to, ...(Object.keys(headers).length ? { headers } : {}), ...(body !== undefined ? { body } : {}), expect: { status, ...(json !== undefined && json !== "<any>" ? { json } : {}) } }, left: holes(to), note: [...new Set(note)], ...(told.length ? { answers: told } : {}) });
     }
   }
   const server = d.servers?.[0], base = server?.url ? String(server.url).replace(/\{([^{}]+)\}/g, (m, k) => server.variables?.[k]?.default ?? m) : d.host ? `${(d.schemes ?? ["https"])[0]}://${d.host}${d.basePath ?? ""}` : d.basePath ?? "";

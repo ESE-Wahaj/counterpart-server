@@ -52,6 +52,30 @@ sequenceDiagram
 
 The builder cannot sign off their own work: only the requester's computer can turn a draft into a version. The one exception is a request you build with your own AI, which one computer checks.
 
+## Search by meaning
+
+`server/src/meaning.rs` turns each passage of a text into 256 small numbers, without a trained model and without a download. Four things go into them:
+
+| Part | Finds |
+|---|---|
+| The word, by a fixed code of its own | The same word |
+| Its letters, three at a time | Other forms and typing mistakes |
+| A list of ideas of our own, such as deploy, release, ship | Other words for the same thing |
+| Words that often stand near it in this project | The team's own language |
+
+A question goes the same way. Passages whose numbers point in a similar direction come first, together with an ordinary word search (BM25), the title, and how much of the question is covered. Below a fixed value the answer is "nothing found", so an agent is not given something that only looks right.
+
+The numbers are kept in memory for each project, and made again when something changed. On a laptop, 5,000 notes of 250 words take 0.6 seconds to prepare and 1.2 MB for the numbers, and one question takes 2 milliseconds. PostgreSQL needs no extension, and nothing leaves the server.
+
+We wrote 72 questions about our own documentation before we wrote the search. Half were used to adjust it, the other half only to measure:
+
+| | Right page first | Among the first five |
+|---|---|---|
+| Before, by words and synonyms | 22% | 47% |
+| Now | 72% | 81% |
+
+Repeat it: `cargo test --manifest-path server/Cargo.toml meaning -- --nocapture`. Be open about it: the questions, the list of ideas and the search come from the same author, and a trained language model knows many more words. It would need a download of hundreds of megabytes, or sending the team's notes to somebody.
+
 ## Rules
 
 When a request arrives, `server/src/rules.rs` decides whether it waits. It takes the project's rule for the asker and the builder's own rule for the asker, falls back to "everyone else", and lets the stricter one win: never, then ask, then allow. Without a rule the answer is ask.

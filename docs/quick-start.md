@@ -64,6 +64,10 @@ Use counterpart to tell me what is happening in this project.
 > [!NOTE]
 > The folder already has your copy of the code? Go into that folder, then run `counterpart setup` with the project's address from your browser. If some files differ from the project, nothing is changed, and you are told which ones. See [Two people at the same time](two-people.md#the-same-lines).
 
+### Only want your AI to know the project?
+
+Then you need no program and no folder. Open the link, join, and follow **First steps** in the web app. It takes about two minutes. See [Connect your AI](connect.md).
+
 ## Start a project
 
 1. Make an account. Online, that is [counter-part.org/signup](https://counter-part.org/signup). Then press **New project**.

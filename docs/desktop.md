@@ -1,16 +1,32 @@
 # The desktop app
 
-Counterpart as one program for Windows, macOS and Linux. It has the complete interface, a server and a database inside. Your code, notes and conversations stay on your computer, and it works without internet.
+Counterpart as one program for Windows, macOS and Linux. It has the complete interface, a server and a database inside. Sign in to your Counterpart account, keep projects on your computer only, or connect to your own server.
+
+> [!NOTE]
+> This page describes version 0.15, which is out for Windows as `Counterpart_x64-setup.exe`. The Microsoft Store, macOS and Linux get accounts, backups and the sign-in with Google and GitHub with their next version.
 
 ## Install
 
 | Your computer | File |
 |---|---|
-| Windows 10 or 11, 64 bit | `Counterpart_x64-setup.exe` |
+| Windows 10 or 11, 64 bit | [Microsoft Store](https://apps.microsoft.com/detail/9nl31dr54wdt), or `Counterpart_x64-setup.exe` |
 | Mac with an Apple chip, macOS 12 or newer | `Counterpart_mac-apple.dmg` |
 | Mac with an Intel chip, macOS 12 or newer | `Counterpart_mac-intel.dmg` |
 | Ubuntu 22.04, Debian 12 or newer | `Counterpart_linux_x64.deb` |
 | Other Linux, 64 bit | `Counterpart_linux_x64.AppImage` |
+
+### From the Microsoft Store
+
+Windows does not warn about it, because Microsoft has checked and signed it, and the Store keeps it up to date. Open [Counterpart in the Store](https://apps.microsoft.com/detail/9nl31dr54wdt) and press **Install**. Or in PowerShell:
+
+```
+winget install --id 9NL31DR54WDT --source msstore
+```
+
+> [!WARNING]
+> Windows deletes a Store app's data when you uninstall it, your projects too. [Back up](#where-things-are) first.
+
+The Store app and the installer keep their data in different folders. Use one of them, not both.
 
 ### One line
 
@@ -41,6 +57,22 @@ Get-FileHash .\Counterpart_x64-setup.exe
 ```
 
 If it is the same, open the file. At **Windows protected your PC** choose **More info**, then **Run anyway**. It installs for you alone and needs no administrator.
+
+The installer is one window. While the files are copied, the two halves of the Counterpart mark are built out of stars, as far as the installation really is. Falling stars can be caught with the mouse.
+
+| | |
+|---|---|
+| **Options** | Another folder, and whether Counterpart goes on the desktop |
+| An older version is there | The button says **Update**. Your projects stay as they are |
+| Counterpart is open | It is asked to close first, so its database can finish |
+| Sound | Off. The small speaker turns it on |
+| Keyboard | Tab, Enter and Esc do everything |
+| Screen reader or strong contrast | You get the ordinary Windows pages. To ask for them yourself: `$env:COUNTERPART_PLAIN = 1; .\Counterpart_x64-setup.exe` |
+| Many computers | `Counterpart_x64-setup.exe /S` installs without a window |
+
+#### Remove it
+
+Open **Windows Settings**, then **Apps**, and uninstall Counterpart. Your projects, notes and conversations stay on the computer. To delete them too, tick **Also delete my projects** and hold the red button. Nobody can bring them back after that.
 
 ### macOS
 
@@ -92,12 +124,68 @@ Use the name of your own file. The answer says that the file belongs to our rele
 
 ## The first start
 
+The app asks where you want to work. You can use all of them side by side.
+
 | You choose | What happens |
 |---|---|
-| **Start here** | Counterpart sets up its own database, about a minute, and opens. Make your account: it is the admin of this computer's Counterpart |
-| **With a teammate, or on a server** | Paste an invitation link, or the address of a server |
+| **Counterpart account** | The same projects as on counter-part.org, with your team. Continue with Google, GitHub, or your email and password |
+| **On this computer** | Counterpart sets up its own database, about a minute, and opens. Make your account: it is the admin of this computer's Counterpart. Works without internet |
+| **Your own server, or a teammate** | The address of [your server](deploy.md), or the invitation link of a teammate |
 
-Next time it opens where you left off. To change it, use the small Counterpart icon: next to the clock on Windows and Linux, in the menu bar on macOS. Choose **Start page**.
+Next time it opens where you left off.
+
+### Google and GitHub
+
+Google does not let people sign in inside other programs. So the app opens your own browser:
+
+1. Press **Continue with Google** or **Continue with GitHub** in the app.
+2. Sign in, if your browser does not know you already. Check the name, then press **Open the app**.
+3. The app is in front again, and signed in.
+
+If nothing happens, copy the code from the browser into the app. It works once, for two minutes, and only in the app that asked.
+
+## Accounts and places
+
+Each account is listed by name: two Counterpart accounts, this computer, your server at work. Each keeps its own sign-in, so they never mix.
+
+| To | Do this |
+|---|---|
+| Switch | The button **Switch account or place** at the bottom left, or the menu **Accounts**, or `Ctrl+1` to `Ctrl+9` |
+| Add one more | `Ctrl+Shift+A`, then choose under **Add another** |
+| Take one off the list | **Remove** beside its name. Your projects on the server stay as they are |
+
+On a Mac, use `Cmd` in place of `Ctrl`. Before macOS 14, all entries for the same server share one sign-in there.
+
+### Which address is which
+
+| Place | Address | Who can reach it |
+|---|---|---|
+| Counterpart account | `https://counter-part.org` | You and your team, from anywhere |
+| This computer | `http://127.0.0.1:4757` | Programs on this computer only. A link with this address never works for somebody else |
+| Your own server | The address you gave it | Whoever can reach your server |
+
+The pages **MCP** and **First steps** always show the right address for the place you are in. The app shows only Counterpart itself. Links to the website and to other sites open in your browser.
+
+## Files on your computer
+
+| To | Do this |
+|---|---|
+| Save notes and decisions | **Notes**, **Vault**, **Download the vault** |
+| Save a whole project | **Notes**, **Vault**, **Download everything**: the vault, the code, sheets, your conversations, the team chat and the saved API calls. Keys and secrets are left out |
+| Save a sheet | **Sheets**, open one, **CSV** |
+| Bring files in | **Notes**, **Vault**, **Choose a vault**, or drop a folder or zip file there. You see first what would happen |
+| Find what you saved | Everything goes to your downloads. Press **Show in folder**, or `Ctrl+J` |
+
+### Move a project
+
+For example from this computer to your Counterpart account:
+
+1. Open the project and press **Download everything**.
+2. Switch to the other place and make a new project.
+3. There, **Notes**, **Vault**, **Choose a vault**, and pick the file. Notes, decisions and pictures come in.
+4. For the code, unpack the file and link its folder `code`. **First steps** shows how.
+
+Requests, tests, sheets and conversations stay in the file to read. They are not made again in the new project.
 
 ## Connect your agent
 
@@ -125,7 +213,7 @@ The exact lines for each agent are in the app, under **MCP**.
 3. Make the link and send it. It starts with `https://counter-part.org/join/`.
 4. Your teammate opens it and presses **Open in Counterpart**. Their app shows where it leads, and connects when they say yes.
 
-If nothing opens, they copy the link and paste it into the start page of their app, under **With a teammate, or on a server**. The website learns nothing from the link: everything after the `#` stays in the browser.
+If nothing opens, they copy the link and paste it into their app, under **Your own server, or a teammate**. The website learns nothing from the link: everything after the `#` stays in the browser.
 
 ```mermaid
 flowchart LR
@@ -148,14 +236,29 @@ Open the menu of the small icon, then **Where my data is**.
 
 | Folder or file | What |
 |---|---|
-| `database` | Everything. Copy it only while Counterpart is closed |
+| `database` | Everything of this computer. Copy it only while Counterpart is closed |
+| `accounts` | The sign-ins of your other accounts |
 | `postgres` | The database program |
 | `certificate`, `server-key`, `database-password` | Keys of this computer. Never send them to anyone |
 | `server.log`, `team.log` | What the server says, to find a fault |
 
-To back up: quit Counterpart, then copy the whole folder. Uninstalling the app keeps this folder.
+### Back up and bring back
+
+Open **Accounts and places**. Under **On this computer**, open **Backup**, and press **Back up now**. The copy is in `Documents/Counterpart backups`, with everything that is on this computer. You can go on working meanwhile.
+
+**Bring back** replaces what is on this computer with a copy. What was there is copied first. If a copy is damaged, nothing changes. To move to another computer, put the folder into `Documents/Counterpart backups` there.
+
+A copy also holds `server-key`, which opens the secrets in your projects. Keep it to yourself. Counterpart accounts and other servers are not in it, because their projects are not on this computer.
+
+Uninstalling the Store app deletes this folder. Uninstalling the others keeps it, unless you tick **Also delete my projects** on Windows.
 
 Closing the window leaves Counterpart running, because teammates may be connected. **Quit** at the icon stops everything.
+
+## A folder for Obsidian
+
+Open a project, then **Notes**, **Vault**, **Make the folder**. The app keeps the project's notes, decisions, requests, tests and sheets as Markdown files in `Documents/Counterpart`, and follows every change both ways. See [the vault](notes.md#the-vault).
+
+The app writes only below that folder. Teammates who connect to your computer cannot reach it.
 
 ## Ports
 

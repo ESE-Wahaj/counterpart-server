@@ -18,6 +18,11 @@ export async function invitation(link: string | undefined): Promise<Invitation> 
   if (!r.ok) throw new Error(v.error ?? "This invitation does not work any more. Ask for a new one.");
   return { server: u.origin, code, org: v.org, project: v.project, from: v.from, place: v.place };
 }
+/** Such as D:\\Projects: folders side by side, no file of its own, and nothing that says it is a project. */
+export function holdsProjects(dir: string): boolean {
+  const all = readdirSync(dir, { withFileTypes: true }); if (all.some((f) => [".git", ".counterpart"].includes(f.name))) return false;
+  const seen = all.filter((f) => !f.name.startsWith(".")); return seen.length > 0 && seen.every((f) => f.isDirectory()) && seen.some((f) => [".git", "package.json", ".counterpart"].some((m) => existsSync(join(dir, f.name, m))));
+}
 /** The folder for the code. The one we are in when it is empty or already a project, and a new one beside everything else. */
 export function folderFor(name: string, here: boolean): string {
   const cwd = process.cwd(), own = resolve(cwd) === resolve(homedir()), inside = readdirSync(cwd);
@@ -25,11 +30,56 @@ export function folderFor(name: string, here: boolean): string {
   if (!own && (!inside.length || inside.some((f) => [".git", "counterpart.json", ".counterpart", "package.json"].includes(f)))) return cwd;
   const to = join(cwd, name); mkdirSync(to, { recursive: true }); return to;
 }
-/** For a project of notes there is no folder to keep in step. Each agent gets the project's address. */
-export function byAddress(url: string): string[] {
-  const how: Record<string, string[]> = { claude: ["mcp", "add", "--transport", "http", "counterpart", url], codex: ["mcp", "add", "counterpart", "--url", url], gemini: ["mcp", "add", "counterpart", url, "--transport", "http"], grok: ["mcp", "add", "--transport", "http", "counterpart", url] };
-  if (!/^https?:\/\/[\w.:[\]-]+\/mcp\/[\w-]+\/[\w-]+$/.test(url)) throw new Error("This is not the address of a project."); // it becomes part of a command
-  return Object.keys(how).filter(installed).filter((id) => spawnSync(id, how[id]!, { windowsHide: true, stdio: "ignore", shell: process.platform === "win32", timeout: 30_000 }).status === 0).map((id) => AGENTS[id]!.name);
+export interface Place { server: string; org?: string; slug?: string }
+/** What people paste to say which project: its page, a page inside it, its address for agents, or only team/shop. Without a project it means all of them. */
+export function placeOf(said: string | undefined, usual: string): Place {
+  const t = (said ?? "").trim().replace(/^["'<]+|["'>]+$/g, ""), whole = !t ? usual : /^[a-z]+:\/\//i.test(t) ? t : /^(localhost|\[::1\]|[\w-]+(\.[\w-]+)+)(:\d+)?(\/|$)/i.test(t) ? `${/^(localhost|127\.|\[)/i.test(t) ? "http" : "https"}://${t}` : `${usual}/${t}`;
+  let u: URL; try { u = new URL(whole); } catch { throw new Error(`"${t}" is not an address. Copy the one your browser shows when your project is open, such as https://counter-part.org/team/shop`); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error("The address has to start with https://");
+  if (u.protocol === "http:" && !/^(127(\.\d{1,3}){3}|localhost|\[::1\])$/.test(u.hostname)) throw new Error("Only a server on this computer may be used without encryption. Use its https address.");
+  const w = u.pathname.split("/").filter(Boolean); if (w[0] === "mcp") w.shift();
+  if (w[0] === "invite") throw new Error(`This is an invitation. Run: counterpart join ${u.origin}${u.pathname}`);
+  if (!w.length || ["setup", "home", "account"].includes(w[0]!)) return { server: u.origin };
+  if (w.length < 2 || !w.slice(0, 2).every((x) => /^[\w-]{1,80}$/.test(x))) throw new Error(`"${t}" names no project. Copy the address your browser shows when your project is open, such as https://counter-part.org/team/shop`);
+  return { server: u.origin, org: w[0]!, slug: w[1]! };
+}
+/** Each agent's own commands for an address: what adds it, what shows it, and what signs in. A project's address counts in this folder where the agent can do that, and has a name of its own where it cannot. */
+const BY_ADDRESS: Record<string, (url: string, slug?: string) => { add: string[]; look: string[]; login?: string[]; then?: string; itself?: boolean }> = {
+  claude: (url, slug) => ({ add: ["mcp", "add", "--transport", "http", "--scope", slug ? "local" : "user", "counterpart", url], look: ["mcp", "get", "counterpart"], login: ["mcp", "login", "counterpart"] }),
+  codex: (url, slug) => { const name = slug ? `counterpart-${slug}` : "counterpart"; return { add: ["mcp", "add", name, "--url", url], look: ["mcp", "get", name], login: ["mcp", "login", name], itself: true }; }, // its add opens the browser by itself
+  gemini: (url, slug) => ({ add: ["mcp", "add", "counterpart", url, "--transport", "http", "--scope", slug ? "project" : "user"], look: ["mcp", "list"], then: "start it and type /mcp auth counterpart" }),
+  grok: (url, slug) => ({ add: ["mcp", "add", "--transport", "http", "--scope", slug ? "project" : "user", "counterpart", url], look: ["mcp", "get", "counterpart"], then: "start it, type /mcps, and press i on counterpart" }),
+};
+export interface Connected { name: string; state: "ready" | "sign in" | "other" | "failed"; say: string }
+/** Connects every agent on this computer by address. Nothing has to be installed or linked for it, and it can be run again. */
+export function connectAll(at: Place, opts: { login?: boolean; say?: (text: string) => void } = {}): Connected[] {
+  const url = at.org ? `${at.server}/mcp/${at.org}/${at.slug}` : `${at.server}/mcp`, say = opts.say ?? (() => {});
+  if (!/^https?:\/\/[\w.:[\]-]+\/mcp(\/[\w-]+\/[\w-]+)?$/.test(url)) throw new Error("This is not the address of a project."); // it becomes part of a command
+  const shell = process.platform === "win32";
+  return Object.keys(BY_ADDRESS).filter(installed).map((id) => {
+    const how = BY_ADDRESS[id]!(url, at.slug), name = AGENTS[id]!.name;
+    const quiet = (a: string[]) => { const r = spawnSync(id, a, { windowsHide: true, encoding: "utf8", shell, timeout: 45_000 }); return { ok: r.status === 0, text: `${r.stdout ?? ""}${r.stderr ?? ""}` }; };
+    const there = (text: string) => text.split(/[\s"',()]+/).includes(url);
+    say(`${name}: connecting …`);
+    const line = `${id} ${how.add.join(" ")}`, signIn = `run: ${id} ${how.login?.join(" ")}`, before = quiet(how.look).text;
+    if (!there(before)) {
+      if (how.itself && opts.login === false) return { name, state: "sign in", say: `run: ${line}` };
+      if (how.itself) say(`${name}: your browser opens. Press Allow there.`);
+      const added = how.itself ? { ok: spawnSync(id, how.add, { stdio: "inherit", shell, timeout: 300_000 }).status === 0, text: "" } : quiet(how.add);
+      if (added.ok && how.itself) return { name, state: "ready", say: "connected and signed in" };
+      if (!added.ok) {
+        const old = how.itself ? quiet(how.look).text : before;
+        if (how.itself && there(old)) return { name, state: "sign in", say: signIn };
+        if (/https?:\/\//.test(old) && /\bcounterpart\b/.test(old)) return { name, state: "other", say: `it has a connection called counterpart to another address. To replace it, run: ${id} mcp remove counterpart, then this command again` };
+        return { name, state: "failed", say: `${line} did not work${added.text.trim() ? `: ${added.text.trim().split("\n").at(-1)!.slice(0, 200)}` : ""}` };
+      }
+    }
+    if (!how.login) return { name, state: "sign in", say: how.then! };
+    if (opts.login === false) return { name, state: "sign in", say: signIn };
+    say(`${name}: your browser opens. Press Allow there.`);
+    const done = spawnSync(id, how.login, { stdio: "inherit", shell, timeout: 300_000 }).status === 0;
+    return done ? { name, state: "ready", say: "connected and signed in" } : { name, state: "sign in", say: id === "claude" ? "start it, type /mcp, choose counterpart and sign in" : signIn };
+  });
 }
 
 const START = "<!-- counterpart decisions: start -->", END = "<!-- counterpart decisions: end -->";

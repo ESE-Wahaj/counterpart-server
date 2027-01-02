@@ -87,7 +87,7 @@ An agent can never approve a request, manage people or read secrets, whatever yo
 
 ![The invitation with a rule for the new person's AI](images/guide/10-invite.jpg)
 
-**12. Send the link.** It works for 7 days, for as many people as you chose.
+**12. Send the link.** It works for 7 days. If nobody came, send it again from the same page.
 
 ![The finished invitation link](images/guide/11-invite-link.jpg)
 

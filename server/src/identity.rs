@@ -151,7 +151,7 @@ async fn enter(app: &App, v: &Value, next: &str, with_password: bool) -> Result<
     let m = &u["user_metadata"]; let first = |keys: &[&str], n| keys.iter().map(|k| text(m, k, n)).find(|t| !t.is_empty()).unwrap_or_default();
     let mut name = first(&["name", "full_name", "user_name"], 60); if name.is_empty() { name = email.split('@').next().unwrap_or("Someone").chars().take(60).collect(); }
     let invite = match invite_in(next) { i if i.is_empty() => first(&["invite"], 100), i => i };
-    auth::may_join(app, &email, &invite).await?;
+    auth::may_join(app, &email, &invite, true).await?;
     let mut username = first(&["username", "user_name"], 60).to_lowercase();
     if crate::teams::address(&username).is_err() || crate::teams::used(&app.db, &username).await? { username = String::new(); }
     match auth::make(app, &email, &New { name, username, invite }, "!".into(), Some(id)).await {

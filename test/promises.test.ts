@@ -36,7 +36,7 @@ test("an unclear request comes back as a question, and an answer needs approval 
   assert.equal((await t.app.api.get(`requests/${r.id}`)).state, "pending");
   await t.web.browser.post(`requests/${r.id}/approve`);
   assert.equal((await state(t, r.id, "accepted", "failed")).state, "accepted");
-  assert.deepEqual({ ...(await t.app.api.get("insights")).requests[0], waitedForApproval: 0, approvalToWorking: 0, askToWorking: 0 }, { id: 1, title: "Login", from: "Sara", to: "Ali", state: "accepted", waitedForApproval: 0, approvalToWorking: 0, askToWorking: 0, builds: 2, fixes: 0, questions: 1, firstTry: false });
+  const { changed, ...measured } = (await t.app.api.get("insights")).requests[0]; assert.ok(changed > 0); assert.deepEqual({ ...measured, waitedForApproval: 0, approvalToWorking: 0, askToWorking: 0 }, { id: 1, title: "Login", from: "Sara", to: "Ali", state: "accepted", waitedForApproval: 0, approvalToWorking: 0, askToWorking: 0, builds: 2, fixes: 0, questions: 1, imported: false, byHand: false, firstTry: false });
 });
 test("example calls never touch the working folder, and installed packages survive the cleanup", async (c) => {
   const t = await team(c), root = join(t.w.dir, "app");

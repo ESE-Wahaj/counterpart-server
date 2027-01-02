@@ -1,5 +1,7 @@
 # Set up each agent
 
+These lines connect an agent to **one project**. Most people connect once for all their projects instead: see [Connect your AI](connect.md).
+
 Find your agent and copy its lines. In every line, replace `https://your-server/mcp/team/project` with the address of your project. The **MCP** page in the web app shows the same lines with the address already filled in.
 
 ## The two ways, for every agent
@@ -72,9 +74,11 @@ This writes `.mcp.json`, and hooks in `.claude/settings.local.json` that tell Co
 By address:
 
 ```
-codex mcp add counterpart --url https://your-server/mcp/team/project
-codex mcp login counterpart
+codex mcp add counterpart-project --url https://your-server/mcp/team/project
+codex mcp login counterpart-project
 ```
+
+The second line opens your browser, where you allow it. On a computer without a browser, add `--no-browser`, open the address elsewhere, and paste back the one you land on.
 
 With a token:
 
@@ -82,13 +86,21 @@ With a token:
 codex mcp add counterpart --url https://your-server/mcp/team/project --bearer-token-env-var COUNTERPART_TOKEN
 ```
 
+Codex keeps only the name `COUNTERPART_TOKEN` in its settings, never the token. So the value must be set in every window where you start Codex. If it is not, Codex starts without Counterpart.
+
 In a linked folder:
 
 ```
 counterpart agents connect codex
 ```
 
-This writes `.codex/config.toml`. Check with `codex mcp list`.
+This writes `.codex/config.toml` in the project. Codex reads that file only in a folder you trust, and asks you the first time.
+
+**Check it.** `codex mcp list` shows `counterpart` as enabled. In Codex, `/mcp` shows its tools. Then ask it: "What did our team decide?"
+
+**Make it a habit.** Codex reads `AGENTS.md` in your project. One line there is enough: "Before you plan or change anything, call get_context from Counterpart. Save decisions with write_note."
+
+**Without anybody there**, `codex exec "..."` uses the tools of Counterpart without asking. If you want Codex to ask before it changes something, put `default_tools_approval_mode = "writes"` under `[mcp_servers.counterpart]` in `~/.codex/config.toml`. For a computer that tests by itself, use the key of a [test computer](testing.md) and not your own token.
 
 ## Grok Build
 

@@ -402,6 +402,84 @@ async fn watch_pulls(gh: &Gh, l: &Link, main: &str) -> Result<(), Fail> {
 async fn say_status(gh: &Gh, sha: &str, state: &str, text: &str) {
     if let Err(e) = gh.need("report the result", "POST", &format!("/statuses/{sha}"), Some(&json!({ "state": state, "context": STATUS, "description": text.chars().take(138).collect::<String>(), "target_url": gh.app.set.public_url }))).await { tracing::warn!(error = %e.1, "status"); }
 }
+/// The result of a test run at the commit it tested, one line for each test computer. In the background: whether GitHub answers is no reason to refuse a result.
+pub fn testing(app: &App, p: &str, run: i32) { let (app, p) = (app.clone(), p.to_string()); tokio::spawn(async move { if let Err(e) = say_run(&app, &p, run).await { tracing::warn!(why = e.1, "a test run was not shown on GitHub"); } }); }
+pub fn tested(app: &App, p: &str, run: i32) { testing(app, p, run); issues_soon(app, p); }
+async fn say_run(app: &App, p: &str, n: i32) -> Result<(), Fail> {
+    let Some(l) = link_of(app, p).await? else { return Ok(()) };
+    let row: Option<(String, String, Option<i32>, i32, i32, i32, String)> = sqlx::query_as("SELECT r.state, CASE WHEN r.sha <> '' THEN r.sha ELSE coalesce(split_part(u.head, ' ', 1), '') END, r.pull, r.passed, r.failed, r.blocked, c.name FROM test_runs r JOIN users c ON c.id = r.computer LEFT JOIN pulls u ON u.project_id = r.project_id AND u.number = r.pull WHERE r.project_id = $1 AND r.number = $2").bind(p).bind(n).fetch_optional(&app.db).await?;
+    let Some((state, sha, _, passed, failed, blocked, name)) = row else { return Ok(()) };
+    if sha.is_empty() { return Ok(()); }
+    let gh = open(app, &l).await?;
+    let full = if sha.len() == 40 { sha } else { let (status, c) = gh.send("GET", &format!("/commits/{}", enc(&sha)), None).await?; if status >= 300 { return Ok(()); } s(&c, "sha").to_string() };
+    let (mark, words) = match state.as_str() {
+        "asked" | "waiting" => ("pending", "Waits for the test computer".to_string()), "running" => ("pending", "Being tested".into()), "cancelled" => ("error", "Cancelled".into()), "lost" => ("error", "Ended without a result".into()),
+        _ if failed > 0 => ("failure", format!("{failed} failed, {passed} passed{}", if blocked > 0 { format!(", {blocked} could not be tested") } else { String::new() })),
+        _ if blocked > passed => ("error", format!("{blocked} could not be tested")), _ => ("success", format!("{passed} passed{}", if blocked > 0 { format!(", {blocked} could not be tested") } else { String::new() })),
+    };
+    let url = format!("{}/{}/tests/{n}", app.set.public_url, vault::slugs(app, p).await?);
+    let context = format!("counterpart/{}", slug(&name));
+    let (status, v) = gh.send("POST", &format!("/statuses/{full}"), Some(&json!({ "state": mark, "context": context, "description": words.chars().take(138).collect::<String>(), "target_url": url }))).await?;
+    // A test computer may name a commit that is not on GitHub. That is no fault.
+    if status >= 300 && status != 422 && status != 404 { return fail(502, format!("GitHub answered {status}: {}", s(&v, "message"))); }
+    Ok(())
+}
+/// Checks at once that this connection may write issues, so an admin hears it now and not after the first failure.
+pub async fn may_open_issues(app: &App, p: &str) -> Result<(), Fail> {
+    let Some(l) = link_of(app, p).await? else { return fail(409, "Connect GitHub first, on the GitHub page.") };
+    let gh = open(app, &l).await?;
+    match gh.send("POST", "/labels", Some(&json!({ "name": "counterpart", "color": "ffc94d", "description": "Found by a test computer" }))).await? {
+        (s, _) if s < 300 || s == 422 => Ok(()),
+        (403 | 404, _) => fail(409, "GitHub does not let Counterpart write issues in this repository yet. In GitHub, open the settings of the Counterpart app, give it Issues: read and write, and accept the change. Then try again."),
+        (status, v) => fail(502, format!("GitHub answered {status}: {}", s(&v, "message"))),
+    }
+}
+/// Nobody is called by name through a test result, and no other issue is linked by accident.
+fn quiet(t: &str) -> String { t.replace('@', "@\u{200b}").replace('#', "#\u{200b}") }
+pub fn issues_soon(app: &App, p: &str) { let (app, p) = (app.clone(), p.to_string()); tokio::spawn(async move { if let Err(e) = issues(&app, &p).await { tracing::warn!(why = e.1, "issues were not brought up to date"); } }); }
+/// One issue for each problem on the main branch: opened when it is broken, closed when it works again, opened again if it comes back.
+async fn issues(app: &App, p: &str) -> Result<(), Fail> {
+    if !sqlx::query_scalar::<_, bool>("SELECT coalesce(tests->>'issues', '') = 'true' FROM projects WHERE id = $1").bind(p).fetch_optional(&app.db).await?.unwrap_or(false) { return Ok(()); }
+    let Some(l) = link_of(app, p).await? else { return Ok(()) };
+    // One at a time for each project, over all servers, so nothing is opened twice.
+    let mut turn = app.db.begin().await?;
+    if !sqlx::query_scalar::<_, bool>("SELECT pg_try_advisory_xact_lock(hashtextextended('issues ' || $1, 0))").bind(p).fetch_one(&mut *turn).await? { tokio::time::sleep(Duration::from_secs(5)).await; run!(&mut *turn, "SELECT pg_advisory_xact_lock(hashtextextended('issues ' || $1, 0))", p); }
+    let (gh, base) = (open(app, &l).await?, format!("{}/{}/tests", app.set.public_url, vault::slugs(app, p).await?));
+    let all: Vec<Value> = crate::testing::broken_all(&app.db, p).await?.into_iter().filter(|q| q["lane"] == "").collect();
+    let have: HashMap<(String, String), (i32, bool)> = sqlx::query_as::<_, (String, String, i32, bool)>("SELECT place, key, issue, open FROM test_issues WHERE project_id = $1").bind(p).fetch_all(&app.db).await?.into_iter().map(|(a, b, n, o)| ((a, b), (n, o))).collect();
+    let mut left = 20;
+    for q in all.iter().filter(|q| q["unsure"] != true) {
+        if left == 0 { break; }
+        let (place, k) = (s(q, "target").to_string(), s(q, "key").to_string());
+        match have.get(&(place.clone(), k.clone())) {
+            Some((_, true)) => continue,
+            Some((n, false)) => {
+                gh.need("open an issue again", "PATCH", &format!("/issues/{n}"), Some(&json!({ "state": "open" }))).await?;
+                gh.need("comment on an issue", "POST", &format!("/issues/{n}/comments"), Some(&json!({ "body": format!("It is broken again. [Test run {}]({base}/{})", q["run"], q["run"]) }))).await?;
+                run!(&app.db, "UPDATE test_issues SET open = true WHERE project_id = $1 AND place = $2 AND key = $3", p, &place, &k);
+            }
+            None => {
+                let version = s(&q["since"], "version");
+                let body = format!("{}\n\n| | |\n|---|---|\n| Where | {} |\n| First failing version | {} |\n| Found by | {} |\n| Key | `{k}` |\n\n[Test run {}, with its pictures and logs]({base}/{})\n\nCounterpart closes this issue when the problem works again on the same target.", quiet(&s(q, "detail").chars().take(4000).collect::<String>()), if place.is_empty() { "the main branch" } else { &place }, if version.is_empty() { "not said" } else { version }, quiet(s(q, "computer")), q["run"], q["run"]);
+                let mut labels = vec!["counterpart".to_string()]; if !s(q, "area").is_empty() { labels.push(s(q, "area").chars().filter(|c| *c != ',').take(50).collect()); }
+                let v = gh.need("open an issue", "POST", "/issues", Some(&json!({ "title": quiet(s(q, "title")), "body": body, "labels": labels }))).await?;
+                run!(&app.db, "INSERT INTO test_issues (project_id, place, key, issue, url) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (project_id, place, key) DO UPDATE SET issue = excluded.issue, url = excluded.url, open = true", p, &place, &k, v["number"].as_i64().unwrap_or(0) as i32, text(&v, "html_url", 300));
+            }
+        }
+        left -= 1;
+    }
+    for ((place, k), (n, open)) in &have {
+        // One that fails now and then stays open: nobody knows yet.
+        if left == 0 || !open || all.iter().any(|q| s(q, "target") == place && s(q, "key") == k) { continue; }
+        gh.need("comment on an issue", "POST", &format!("/issues/{n}/comments"), Some(&json!({ "body": format!("It works again{}. [All tests]({base})", if place.is_empty() { String::new() } else { format!(" on {place}") }) }))).await?;
+        gh.need("close an issue", "PATCH", &format!("/issues/{n}"), Some(&json!({ "state": "closed", "state_reason": "completed" }))).await?;
+        run!(&app.db, "UPDATE test_issues SET open = false WHERE project_id = $1 AND place = $2 AND key = $3", p, place, k);
+        left -= 1;
+    }
+    turn.commit().await?;
+    announce(&app.db, p, "tests").await?;
+    Ok(())
+}
 /// Without webhooks, asks GitHub what was deployed.
 async fn watch_deploys(gh: &Gh, p: &str) -> Result<(), Fail> {
     let (status, list) = gh.send("GET", "/deployments?per_page=5", None).await?;
@@ -592,7 +670,7 @@ pub async fn make_app(State(app): St, who: Caller, Json(j): Json<Value>) -> Out 
     seal(&app.set.key, "test", b"")?;
     let (u, org) = (&app.set.public_url, text(&j, "org", 100));
     if !org.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return fail(400, "That is not a GitHub organisation's name."); }
-    let mut m = json!({ "name": format!("Counterpart {}", &new_id()[..6]), "url": u, "redirect_url": format!("{u}/github/made"), "callback_urls": [format!("{u}/github/back")], "public": false, "default_permissions": { "contents": "write", "pull_requests": "write", "statuses": "write", "deployments": "read", "metadata": "read" }, "default_events": ["push", "pull_request", "deployment_status"] });
+    let mut m = json!({ "name": format!("Counterpart {}", &new_id()[..6]), "url": u, "redirect_url": format!("{u}/github/made"), "callback_urls": [format!("{u}/github/back")], "public": false, "default_permissions": { "contents": "write", "pull_requests": "write", "statuses": "write", "deployments": "read", "issues": "write", "metadata": "read" }, "default_events": ["push", "pull_request", "deployment_status"] });
     // GitHub refuses addresses it cannot reach. Without webhooks, this server asks GitHub instead.
     if app.set.secure { m["hook_attributes"] = json!({ "url": format!("{u}/github/webhook"), "active": true }); } else { m.as_object_mut().unwrap().remove("default_events"); }
     let state = visit(&app, &who, None).await?;

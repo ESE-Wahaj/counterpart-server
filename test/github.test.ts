@@ -115,6 +115,21 @@ test("an agent hears about an open pull request that changes the same file", asy
   gh.mergePull(1); await settled(); await until("no warning any more", async () => !/Make a faster/.test(await start(["a.js"])));
 });
 
+test("test runs show at their commit, and each problem has one issue that closes and opens by itself", async (c) => {
+  const { gh, b, w, settled, connect } = await setup(c), sha = gh.push({ "a.js": "1\n" }); await connect({ mode: "push" }); await settled();
+  const { token } = await b.post("testers", { name: "Test PC", hours: 0 }), report = async (v: object) => { const r = await fetch(`${w.url}/api/projects/${w.project}/tests`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(v) }); assert.equal(r.status, 200, await r.clone().text()); return r.json() as any; };
+  gh.state.issues = false; await assert.rejects(b.raw("PUT", "tests/settings", { issues: true }), /Issues: read and write/); gh.state.issues = true; await b.raw("PUT", "tests/settings", { issues: true });
+  const mine = () => gh.statuses.filter((s: any) => s.context === "counterpart/test-pc").at(-1) as any, bad = { key: "checkout/pay", title: "Pay fails for @dana, see #1", detail: "Asked @team", area: "Checkout" };
+  const run = await report({ passed: 3, failed: 1, commit: sha.slice(0, 9), target: "staging", problems: [bad, { title: "Not reached", blocked: true }] });
+  await until("the status", () => mine()?.state === "failure"); assert.equal(mine().sha, sha); assert.match(mine().target_url, new RegExp(`/tests/${run.number}$`)); await until("the issue", () => gh.issues.length); const [i] = gh.issues;
+  assert.equal(gh.issues.length, 1, "what could not be tested is no issue"); assert.deepEqual(i.labels, ["counterpart", "Checkout"]); assert.ok(!/@dana|@team|#1/.test(i.title + i.body), "nobody is called by name"); assert.match(i.body, /staging/);
+  const problem = async () => (await b.get("tests")).broken[0]; await until("its link", async () => (await problem()).issueUrl?.endsWith("/issues/100"));
+  await Promise.all([1, 2, 3].map(() => report({ passed: 3, failed: 1, commit: sha, target: "staging", problems: [bad] }))); await report({ passed: 4, failed: 0, commit: sha, target: "production" }); await new Promise((r) => setTimeout(r, 1500)); assert.equal(gh.issues.length, 1, "no second one"); assert.equal(i.state, "open", "production says nothing about staging");
+  await report({ passed: 4, failed: 0, commit: sha, target: "staging" }); await until("it to close", () => i.state === "closed"); assert.match(i.comments.at(-1), /works again on staging/); await until("a good status", () => mine().state === "success");
+  await report({ passed: 3, failed: 1, target: "staging", problems: [bad] }); await report({ passed: 3, failed: 1, target: "staging", problems: [bad] }); await until("it to open again", () => i.state === "open"); assert.equal(gh.issues.length, 1);
+  await report({ passed: 0, failed: 0, blocked: 9, blocked_cause: "no_browser", commit: sha }); await until("neither good nor bad", () => mine().state === "error"); assert.match(mine().description, /9 could not be tested/); assert.equal(i.state, "open");
+});
+
 test("the server's own GitHub App: signed in, one repository, signed calls", async (c) => {
   const { gh, b, w, settled, state, read } = await setup(c); gh.push({ "a.js": "1\n" });
   const visit = async (path: string) => fetch(`${w.url}${path}`, { headers: { cookie: b.cookie }, redirect: "manual" });

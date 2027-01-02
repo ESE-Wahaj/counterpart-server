@@ -1,5 +1,6 @@
 //! Counterpart server. Holds no state of its own beyond caches, so any number can run behind one address.
-mod admin; mod analyze; mod auth; mod chats; mod code; mod base; mod github; mod goals; mod graph; mod identity; mod licences; mod mail; mod mcp; mod notes; mod oauth; mod ops; mod outside; mod staging; mod requests; mod rules; #[cfg(feature = "sell")] mod pay; #[cfg(feature = "sell")] mod sell; mod teams; mod vault;
+mod admin; mod analyze;
+mod asking; mod lab; mod numbers; mod timing; mod auth; mod chats; mod code; mod base; mod brought; mod calls; mod crew; mod first; mod folder; mod handover; mod github; mod goals; mod graph; mod identity; mod invites; mod licences; mod mail; mod mcp; mod meaning; mod notes; mod oauth; mod ops; mod outside; mod recall; mod staging; mod requests; mod rules; mod sheets; mod signin; mod whole; #[cfg(feature = "sell")] mod pay; #[cfg(feature = "sell")] mod sell; mod talk; mod teams; mod testing; mod vault;
 use crate::base::*;
 use axum::{Json, Router, extract::{ConnectInfo, DefaultBodyLimit, Path, State}, http::{HeaderName, HeaderValue, StatusCode, header}, response::{IntoResponse, Redirect, Response, Sse, sse::{Event, KeepAlive}}, routing::{any, delete, get, post, put}};
 use futures_util::{Stream, StreamExt};
@@ -52,8 +53,12 @@ async fn tidy(app: App) {
         if app.set.server_bytes > 0 { if let Ok(n) = sqlx::query_scalar::<_, i64>("SELECT pg_database_size(current_database())").fetch_one(&app.db).await { app.stored.store(n, std::sync::atomic::Ordering::Relaxed); } }
         app.live.write().unwrap().retain(|_, tx| tx.receiver_count() > 0);
         if let Err(e) = goals::sweep(&app.db).await { tracing::warn!(error = %e.1, "sweep"); }
+        if let Err(e) = testing::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
+        if let Err(e) = crew::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
+        if let Err(e) = whole::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
+        if let Err(e) = talk::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
         if let Err(e) = requests::sweep(&app.db).await { tracing::warn!(error = %e.1, "sweep"); }
-        for sql in ["DELETE FROM sessions WHERE expires < now_ms()", "DELETE FROM tokens WHERE greatest(expires, refresh_until) < now_ms()", "DELETE FROM reset_links WHERE expires < now_ms()"] { let _ = sqlx::query(sql).execute(&app.db).await; }
+        for sql in ["DELETE FROM sessions WHERE expires < now_ms()", "DELETE FROM tokens WHERE greatest(expires, refresh_until) < now_ms()", "DELETE FROM reset_links WHERE expires < now_ms()", "DELETE FROM app_passes WHERE expires < now_ms()", "DELETE FROM invites WHERE expires < now_ms() - 30 * 86400000::bigint"] { let _ = sqlx::query(sql).execute(&app.db).await; }
     }
 }
 async fn presence(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
@@ -66,6 +71,9 @@ async fn presence(State(app): St, who: Caller, Path(p): Path<String>, Json(j): J
     if changed { announce(&app.db, &p, "people").await?; }
     Ok(Json(json!({ "ok": true })))
 }
+/// For the tools of the program in a linked folder.
+async fn secret_status(State(app): St, who: Caller, Path((p, name)): Path<(String, String)>) -> Out { Ok(Json(handover::status(&app, &who, &p, if name == "all" { "" } else { &name }).await?)) }
+async fn for_you(State(app): St, who: Caller, Path(p): Path<String>) -> Out { enter(&app, &who, &p, Role::Read, "notes").await?; Ok(Json(json!(talk::waiting(&app, &p, &who.user).await?))) }
 async fn health(State(app): St) -> impl IntoResponse {
     match sqlx::query("SELECT 1").execute(&app.db).await { Ok(_) => (StatusCode::OK, "ok"), Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "database unavailable") }
 }
@@ -98,24 +106,27 @@ async fn about(State(app): St, h: axum::http::HeaderMap) -> Out {
     let empty: bool = !sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)").fetch_one(&app.db).await?;
     // An old cookie that no longer opens anything must not hide the way to sign up.
     let inside = match cookie(&h, cookie_name(app.set.secure)) { Some(c) => sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM sessions WHERE hash = $1 AND expires > now_ms())").bind(sha(&c)).fetch_one(&app.db).await?, None => false };
-    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty, "signedIn": inside, "ways": app.set.supabase.as_ref().map(identity::Supabase::ways), "mail": mail::on(), "desktop": app.set.desktop, "sharing": app.set.desktop && !app.set.share_mark.is_empty() })))
+    Ok(Json(json!({ "version": env!("CARGO_PKG_VERSION"), "openSignup": app.dials.read().unwrap().open_signup || empty, "first": empty, "signedIn": inside, "ways": app.set.supabase.as_ref().map(identity::Supabase::ways), "mail": mail::on(), "desktop": app.set.desktop, "passes": true, "sharing": app.set.desktop && !app.set.share_mark.is_empty() })))
 }
 
 fn router(app: App, web: PathBuf) -> Router {
     let project = Router::new()
-        .route("/", delete(teams::delete_project).put(teams::change_project)).route("/promises/import", post(staging::import)).route("/promises/check", post(staging::check)).route("/promises/checked", post(staging::report)).route("/staging", get(staging::show).put(staging::set)).route("/alerts", get(outside::show).put(outside::set)).route("/brief", get(graph::brief)).route("/graph", get(graph::graph)).route("/find", get(graph::find)).route("/search", get(graph::search)).route("/events", get(events)).route("/presence", post(presence))
-        .route("/members/{user}", put(teams::set_member)).route("/tokens", get(teams::tokens).post(teams::create_token)).route("/tokens/{id}", delete(teams::delete_token).put(mcp::narrow)).route("/rules", get(rules::list).put(rules::set)).route("/invites", get(rules::invites)).route("/invites/{id}", delete(rules::end_invite)).route("/mcp", get(mcp::show).put(mcp::set)).route("/mcp/try", post(mcp::attempt)).route("/devices", post(teams::link_device))
+        .route("/", delete(teams::delete_project).put(teams::change_project)).route("/calls", get(calls::list).post(calls::save)).route("/calls/send", post(calls::send)).route("/calls/check", post(signin::check_page)).route("/calls/each", post(signin::each)).route("/calls/whole", post(whole::page).layer(DefaultBodyLimit::max(14_000_000))).route("/calls/postman", post(whole::look)).route("/calls/sources", post(whole::connect)).route("/calls/sources/{id}", delete(whole::unlink)).route("/calls/{n}", delete(calls::remove)).route("/crew", get(crew::list)).route("/crew/keys", put(crew::set_key)).route("/crew/keys/{id}", delete(crew::remove_key)).route("/crew/keys/{id}/models", get(crew::key_models)).route("/crew/agents", put(crew::set_agent)).route("/crew/agents/{id}", delete(crew::remove_agent)).route("/crew/runs", post(crew::start)).route("/crew/runs/{id}", get(crew::show)).route("/crew/runs/{id}/say", post(crew::say)).route("/crew/runs/{id}/stop", post(crew::stop)).route("/envs", put(calls::set_env)).route("/envs/{id}", delete(calls::remove_env)).route("/promises/import", post(staging::import)).route("/promises/check", post(staging::check)).route("/promises/checked", post(staging::report)).route("/staging", get(staging::show).put(staging::set)).route("/alerts", get(outside::show).put(outside::set)).route("/brief", get(graph::brief)).route("/graph", get(graph::graph)).route("/find", get(graph::find)).route("/search", get(graph::search)).route("/events", get(events)).route("/presence", post(presence))
+        .route("/members/{user}", put(teams::set_member)).route("/start", get(first::show)).route("/knocks", get(first::knocks)).route("/asked-in-notes", get(asking::list)).route("/log", get(teams::project_log)).route("/mcp/wishes", post(mcp::wished)).route("/mcp/wishes/{id}", delete(mcp::unwish)).route("/start/{user}", post(first::remind)).route("/tokens", get(teams::tokens).post(teams::create_token)).route("/tokens/{id}", delete(teams::delete_token).put(mcp::narrow)).route("/rules", get(rules::list).put(rules::set)).route("/invites", get(invites::list)).route("/invites/{id}", post(invites::project_renew).delete(invites::project_withdraw)).route("/mcp/use", post(mcp::used)).route("/mcp", get(mcp::show).put(mcp::set)).route("/mcp/try", post(mcp::attempt)).route("/devices", post(teams::link_device))
         .route("/blobs/missing", post(code::missing)).route("/blobs/read", post(code::get_bundle)).route("/blobs/write", post(code::put_bundle).layer(DefaultBodyLimit::max(40_000_000))).route("/turn", post(code::turn)).route("/intent", post(code::intent)).route("/blobs/{hash}", get(code::get_blob).put(code::put_blob).delete(code::purge).layer(DefaultBodyLimit::max(code::MAX_BLOB)))
         .route("/changes", get(code::changes)).route("/versions", get(code::versions).post(code::publish)).route("/versions/{n}", get(code::version)).route("/file", get(code::file))
         .route("/requests", get(requests::list).post(requests::ask)).route("/requests/{n}", get(requests::show)).route("/requests/{n}/{action}", post(requests::act)).route("/promises/{n}/release", post(requests::release)).route("/insights", get(requests::insights)).route("/catches", post(requests::caught))
         .route("/chats", get(chats::list).post(chats::add).put(chats::settings)).route("/chats/{n}", get(chats::show).put(chats::change).delete(chats::delete))
         .route("/notes", get(notes::list).post(notes::save)).route("/notes/{n}", get(notes::show).delete(notes::delete)).route("/notes/{n}/{action}", post(notes::act)).route("/notes/{n}/editions/{e}", get(notes::edition))
-        .route("/requests/{n}/propose", post(github::propose)).route("/context", get(vault::pack)).route("/vault", get(vault::download)).route("/handbook", get(vault::handbook)).route("/unanswered", get(notes::unanswered)).route("/unanswered/{id}", delete(notes::not_needed))
+        .route("/requests/{n}/propose", post(github::propose)).route("/context", get(vault::pack)).route("/vault", get(vault::download).post(brought::bring).layer(DefaultBodyLimit::max(60_000_000))).route("/vault/folder", get(folder::show).post(folder::set)).route("/attachments", get(vault::attachments)).route("/attachments/{*path}", get(vault::attachment).delete(vault::drop_attachment)).route("/handbook", get(vault::handbook)).route("/unanswered", get(notes::unanswered)).route("/unanswered/{id}", delete(notes::not_needed))
         .route("/goals", get(goals::list).post(goals::create)).route("/goals/next", post(goals::next)).route("/goals/{n}", get(goals::show)).route("/goals/{n}/{action}", post(goals::act)).route("/live/{kind}/{n}", get(goals::watch).post(goals::tell))
         .route("/agent", get(ops::agent).put(ops::set_agent)).route("/agent/key", post(ops::agent_token)).route("/agent/allow", post(ops::allow)).route("/agent/hello", post(ops::hello))
+        .route("/tests", get(testing::list).post(testing::report)).route("/tests/ask", post(testing::ask)).route("/tests/next", post(testing::next)).route("/tests/ready", post(lab::ready)).route("/tests/lock", post(lab::lock)).route("/tests/logins", get(lab::logins)).route("/tests/settings", put(lab::settings)).route("/tests/plans", post(lab::plan)).route("/tests/plans/{id}", delete(lab::end_plan)).route("/tests/kit", get(lab::kit).post(lab::push_kit)).route("/tests/kit/{n}/{action}", post(lab::act_kit)).route("/tests/{n}/files", post(lab::put_file)).route("/test-files/{id}", get(lab::file)).route("/reservations", get(numbers::list).post(numbers::reserve)).route("/reservations/release", post(numbers::release)).route("/tests/{n}", get(testing::show)).route("/tests/{n}/{action}", post(testing::act)).route("/testers", post(testing::add)).route("/testers/{id}", put(testing::change).delete(testing::remove)).route("/testers/{id}/key", post(testing::rekey)).route("/testers/{id}/login", post(lab::give))
+        .route("/sheets", get(sheets::list).post(sheets::create)).route("/sheets/bring", post(sheets::bring)).route("/sheets/{s}", get(sheets::show).put(sheets::change).delete(sheets::delete)).route("/sheets/{s}/csv", get(sheets::csv)).route("/sheets/{s}/rows", post(sheets::put_rows)).route("/sheets/{s}/rows/{n}", get(sheets::row).delete(sheets::drop_row))
         .route("/production", get(ops::production)).route("/deploys", post(ops::report_deploy)).route("/errors", post(ops::report_error)).route("/errors/{id}/{action}", post(ops::act_error))
         .route("/github", get(github::show).post(github::connect)).route("/github/sign-in", post(github::sign_in)).route("/github/choices/{pick}", get(github::choices)).route("/github/do/{action}", post(github::act)).route("/github/pulls/{n}/merge", post(github::merge)).route("/checks/next", post(github::next_check)).route("/checks/{n}", post(github::checked))
-        .route("/secrets", get(notes::list_secrets)).route("/secrets/mine", get(notes::my_secrets)).route("/secrets/{name}/{action}", post(notes::secret));
+        .route("/secrets", get(handover::list)).route("/secrets/mine", get(handover::mine)).route("/secrets/take", post(handover::take)).route("/secrets/browser", post(handover::browser)).route("/secrets/{name}/{action}", post(handover::act)).route("/secrets/{name}", get(secret_status))
+        .route("/talk", get(talk::list).post(talk::add)).route("/talk/{id}", put(talk::change)).route("/talk/{id}/make", post(talk::make)).route("/timeline", get(talk::timeline)).route("/looked/{place}", post(talk::look)).route("/glance", get(talk::at_a_glance)).route("/for-you", get(for_you));
     let control = Router::new().route("/", get(admin::overview)).route("/people", get(admin::people)).route("/waiting", get(admin::waiting)).route("/people/{id}/{action}", post(admin::act_person)).route("/projects", get(admin::projects)).route("/projects/{id}/{action}", post(admin::act_project))
         .route("/work", get(admin::work)).route("/work/{p}/{kind}/{n}/stop", post(admin::stop)).route("/log", get(admin::history)).route("/settings", put(admin::settings)).route("/events", get(admin::events)).route("/teams", get(admin::teams));
     #[cfg(feature = "sell")]
@@ -127,11 +138,12 @@ fn router(app: App, web: PathBuf) -> Router {
     let api = Router::new().merge(selling)
         .route("/about", get(about)).route("/signup", post(auth::signup)).route("/login", post(auth::login)).route("/logout", post(auth::logout)).route("/reset", post(auth::reset))
         .route("/auth/forgot", post(identity::forgot)).route("/auth/confirm", post(identity::confirm)).route("/auth/go/{way}", get(identity::go)).route("/auth/back", get(identity::back))
-        .route("/me", get(auth::me).patch(auth::update_me)).route("/me/access", get(auth::my_access)).route("/me/access/{kind}/{id}", delete(auth::end_access))
+        .route("/app/pass", post(auth::pass_make)).route("/app/enter", post(auth::pass_use))
+        .route("/me", get(auth::me).patch(auth::update_me)).route("/me/news", get(talk::news).post(talk::seen)).route("/me/push", get(talk::push).post(talk::push_on)).route("/me/access", get(auth::my_access)).route("/me/invitations/{id}", post(invites::accept_mine).delete(invites::decline_mine)).route("/me/access/{kind}/{id}", delete(auth::end_access)).route("/me/connections/{id}", put(first::reach))
         .route("/device", post(auth::device_start)).route("/device/finish", post(auth::device_finish)).route("/device/{code}", get(auth::device_show).post(auth::device_answer))
-        .route("/orgs", post(teams::create_org)).route("/orgs/{org}", get(teams::org).put(teams::change_org)).route("/orgs/{org}/licence", get(licences::show).put(licences::add).post(licences::ask).delete(licences::cancel)).route("/profiles/{name}", get(teams::profile)).route("/orgs/{org}/members/{user}", put(teams::set_org_member)).route("/orgs/{org}/audit", get(teams::org_audit)).route("/orgs/{org}/projects", post(teams::create_project)).route("/orgs/{org}/invites", post(teams::create_invite)).route("/orgs/{org}/invites/{id}", delete(teams::delete_invite))
-        .route("/invites/{code}", get(teams::show_invite).post(teams::accept_invite))
-        .route("/github/app", post(github::make_app)).route("/oauth/ask", post(oauth::ask)).route("/oauth/answer", post(oauth::answer))
+        .route("/orgs", post(teams::create_org)).route("/orgs/{org}", get(teams::org).put(teams::change_org)).route("/orgs/{org}/licence", get(licences::show).put(licences::add).post(licences::ask).delete(licences::cancel)).route("/orgs/{org}/licence/refund", post(licences::refund).delete(licences::keep)).route("/profiles/{name}", get(teams::profile)).route("/orgs/{org}/members/{user}", put(teams::set_org_member)).route("/orgs/{org}/audit", get(teams::org_audit)).route("/orgs/{org}/projects", post(teams::create_project)).route("/orgs/{org}/invites", post(invites::create)).route("/orgs/{org}/invites/{id}", post(invites::org_renew).delete(invites::org_withdraw))
+        .route("/invites/{code}", get(invites::show).post(invites::accept).delete(invites::decline))
+        .route("/github/app", post(github::make_app)).route("/oauth/ask", post(oauth::ask)).route("/knock", post(first::knock)).route("/oauth/answer", post(oauth::answer))
         .nest("/projects/{p}", project).nest("/admin", control)
         .fallback(|| async { Fail(StatusCode::NOT_FOUND, "Not found.".into()) })
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
@@ -142,6 +154,7 @@ fn router(app: App, web: PathBuf) -> Router {
     r = r.nest("/api", api).route("/health", get(health)).route("/mcp", any(mcp::handle)).route("/mcp/{org}/{project}", any(mcp::handle))
         .route("/github/webhook", post(github::webhook).layer(DefaultBodyLimit::max(26_000_000))).route("/github/made", get(github::made)).route("/github/back", get(github::returned))
         .route("/.well-known/oauth-protected-resource", get(oauth::resource)).route("/.well-known/oauth-protected-resource/{*path}", get(oauth::resource)).route("/.well-known/oauth-authorization-server", get(oauth::server)).route("/.well-known/openid-configuration", get(oauth::server))
+        .route("/.well-known/openai-apps-challenge", get(|| async { match var("OPENAI_APPS_CHALLENGE", "") { c if c.is_empty() => (StatusCode::NOT_FOUND, c), c => (StatusCode::OK, c) } }))
         .route("/oauth/register", post(oauth::register)).route("/oauth/token", post(oauth::token)).route("/oauth/revoke", post(oauth::revoke))
         .nest_service("/assets", tower_http::set_header::SetResponseHeader::overriding(ServeDir::new(web.join("assets")).precompressed_br().precompressed_gzip(), header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable")))
         .route("/robots.txt", get(robots))
@@ -149,10 +162,11 @@ fn router(app: App, web: PathBuf) -> Router {
         .fallback_service(ServeDir::new(&web).fallback(any({ let web = web.clone(); move |uri: axum::http::Uri| other(uri, web.clone()) })))
         .layer(axum::middleware::from_fn(keep))
         .layer(CompressionLayer::new())
-        .layer(fixed("content-security-policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; object-src 'none'"))
+        .layer(fixed("content-security-policy", "default-src 'self'; connect-src 'self' http://localhost:* http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; base-uri 'none'; form-action 'self' https://github.com; frame-ancestors 'none'; object-src 'none'"))
         .layer(fixed("x-content-type-options", "nosniff")).layer(fixed("referrer-policy", "no-referrer")).layer(fixed("x-frame-options", "DENY"));
     if app.set.secure { r = r.layer(fixed("strict-transport-security", "max-age=31536000")); }
-    r.layer(axum::middleware::from_fn(peer)).with_state(app)
+    // Around everything else, because it decides which page a message is for.
+    Router::new().fallback_service(r.layer(axum::middleware::from_fn(peer)).with_state(app)).layer(axum::middleware::from_fn(mcp::pasted))
 }
 async fn peer(ConnectInfo(at): ConnectInfo<SocketAddr>, mut req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     if let Ok(v) = HeaderValue::from_str(&at.ip().to_string()) { req.headers_mut().insert(PEER, v); }
@@ -206,6 +220,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(teams::end_visits(app.db.clone()));
     tokio::spawn(listen(app.clone()));
     tokio::spawn(tidy(app.clone()));
+    tokio::spawn(folder::keep(app.clone()));
     tokio::spawn(identity::keep(app.clone()));
     tokio::spawn(admin::measure(app.db.clone()));
     let service = router(app, PathBuf::from(var("WEB_DIR", "../app/dist"))).into_make_service_with_connect_info::<SocketAddr>();

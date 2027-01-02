@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ test("the program people download gives an agent its tools", async (c) => {
   const w = await world(), ali = await w.person("Ali", "web"), dir = join(w.dir, "installed");
   mkdirSync(dir); copyFileSync(fileURLToPath(new URL("../app/dist/counterpart.tgz", import.meta.url)), join(dir, "p.tgz"));
   assert.equal(spawnSync("tar", ["-xzf", "p.tgz"], { cwd: dir, windowsHide: true }).status, 0);
+  const said = spawnSync(process.execPath, [join(dir, "package/cli.js"), "--version"], { cwd: dir, encoding: "utf8", windowsHide: true }); assert.equal(said.stdout.trim(), JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version, said.stderr);
   const cli = join(dir, "package", "cli.js"), help = spawnSync("node", [cli, "help"], { encoding: "utf8", windowsHide: true });
   assert.match(help.stdout, /counterpart setup/);
   const agent = new Client({ name: "test", version: "1" }); c.after(() => agent.close());

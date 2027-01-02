@@ -10,6 +10,10 @@ counterpart status
 
 | You see | Why | Do |
 |---|---|---|
+| Your AI asks before every tool | AI apps ask once for each tool, and there are 45 | [One yes instead of many](connect.md#one-yes-instead-of-many) |
+| Your AI opens the sign-in page again and again | Before 0.14, several windows of one app could end a shared sign-in for each other | Update the server, then sign in once more |
+| The installed app shows the whole website | The app is older than 0.15 | Install the [new version](desktop.md). On macOS, Linux and in the Microsoft Store it comes later |
+| The app does not come back after Google or GitHub | The browser may not open apps from a page | Copy the code from the browser page into the app, within two minutes |
 | `EALLOWREMOTE`, or `Fetching packages of type "remote" have been disabled` | npm 12 and newer do not install from a web address unless you allow it | `npm install -g --allow-remote=root https://your-server/counterpart.tgz`. This allows it for this one program and nothing else |
 
 ## Sharing and receiving
@@ -28,6 +32,8 @@ counterpart status
 | `... seems to contain a real ...` | Move the key to a [secret](secrets.md) |
 | `Larger than 5 MB, so not shared` | Keep large files somewhere else |
 | `Counterpart is already running for this folder` | It runs in another window. Use that one |
+| The sign-in page opens at `localhost` or `127.0.0.1` and does not load | That is a server on your own computer. If your project is on counter-part.org: `counterpart login https://counter-part.org` |
+| `No Counterpart server answers at ... which is this computer` | The same. Or open the Counterpart app first, if the project really is on this computer |
 | `This computer was disconnected from the project` | Somebody ended this connection. `counterpart login`, then `counterpart link` |
 | A sync you did not want | `counterpart undo`, later `counterpart resume` |
 | The team's code got worse | Open **Versions**, find the last good one, then `counterpart restore 12` with its number |
@@ -42,14 +48,18 @@ counterpart status
 | `The app stopped before it was ready` | Run the `start` command by hand and read the error |
 | `The app did not start listening at ...` | Your app must use the port in `PORT` |
 | `The AI could not finish` | Start your agent once by hand. It may need to sign in |
-| `Nobody else in this project can build things yet` | Invite somebody, or add the [server agent](server.md) |
+| My AI says it asked, but no request appears | Look at **MCP**. If a tool is off, an admin sees there what was wanted, and one press makes the request. If your AI wrote a note instead, open it and press **Make it a request** |
+| Two people work under one account | Give each their own. People in one account cannot ask each other for work, and nobody can see who wrote what. Four people are free |
 
 ## Agents
 
 | You see | Do this |
 |---|---|
-| The agent does not know the tools | Restart it. Then look at its own list of MCP servers |
+| The agent does not know the tools | Restart it. Then look at its own list of MCP servers, or run `counterpart connect` again |
+| `Not saved. This asks somebody for something` | The agent wrote a request as a note. Let it use `ask_teammate`, see [Asking](asking.md#a-request-not-a-note) |
+| `You are not in this project yet` | Press **Ask to join**, or ask an admin for an invitation |
 | `This folder is not connected to a project yet` | Start the agent inside the linked folder |
+| `No project here matches` or `Say which project` | See [Connect your AI](connect.md#when-something-is-wrong) |
 | `This token belongs to a different project` | Copy the address from the MCP page of the right project |
 | `This token is wrong, expired or was removed` | Sign in again, or make a new token |
 | `An admin of this project switched this tool off` | Ask an admin, or look under **MCP**, **Tools** |
@@ -62,6 +72,9 @@ counterpart status
 | `Only a server on this computer may be used without encryption` | Use the `https://` address |
 | `This server uses its own certificate` | Compare the fingerprint with the person who runs the server. Type `yes` only if it is exactly the same |
 | `New accounts need an invite here` | Ask a teammate for an invitation |
+| `A newer invitation replaced this link` | Open the newest email or message. Or sign in with the invited address: the invitation is on your first page |
+| `This invitation is for a different email address` | Sign in with the address that was invited, or ask for an invitation to yours |
+| `Whoever made this invitation cannot invite people here any more` | Another admin of the team presses **Send again** |
 | `That code is wrong or has expired` | Codes last 10 minutes. Run `counterpart login` again |
 | `Too many tries. Wait a minute.` | Wait a minute |
 | Forgotten password | The person who runs the server makes a link: `counterpart-server reset-link person@example.com`. With Docker: `docker compose exec server counterpart-server reset-link person@example.com` |

@@ -1,0 +1,75 @@
+# Questions to the project's own documentation, and the pages that answer them. Written before the search existed.
+# Used by the test in src/meaning.rs: every second one was kept aside and never used while the search was adjusted.
+# A line that ends in "nothing" has no answer in the documentation.
+how do I bring a colleague on board | account two-people quick-start walkthrough
+I can't remember my password | account sign-in troubleshooting
+throw a person out of the project | account
+what are people allowed to do in a team | account security
+connect cursor to our project | agent-setup
+which AI programs are supported | agents agent-setup
+plug in chatgpt | agent-setup
+who builds the things my teammates ask for | agents rules
+rest endpoints of the server | api
+how does synchronising work under the hood | architecture two-people
+request something from another developer | asking walkthrough
+what does pending mean | asking
+restore the database after a crash | backups
+upgrade to a newer release | backups
+are my conversations with claude visible to others | chats
+stop collecting my chat history | chats
+terminal commands | cli
+which file configures the checks | counterpart-json
+how are we different from competitors | defence
+run on a tiny virtual machine | deploy
+install with containers | deploy
+is there a program for my mac | desktop
+windows says the download is unsafe | desktop troubleshooting
+where does the app store its files on disk | desktop
+which port does it listen on | desktop settings
+link our repository | github
+open a pull request automatically | github server
+split a big feature into smaller pieces | goals
+a step of the plan broke | goals
+handle more users with several machines | growing
+how fast is it | growing
+how do I roll back a bad change | guide two-people
+how much does it cost | licence
+can I modify the source | licence
+what happens when my subscription runs out | licence
+maximum file size | limits
+known weaknesses | limits security
+visual overview of files and how they relate | map
+restrict which tools an agent may call | mcp-tools agents
+rate limit for tool calls | mcp-tools limits
+write down why we chose something | notes
+documentation that is stale | notes architecture
+export everything we know | notes
+record exceptions from the live site | production
+tell counterpart about a deployment | production
+make sure an endpoint never breaks | promises
+import an openapi file | promises
+get started in five minutes | quick-start
+let my teammate's AI work without asking me | rules
+share an api key safely | secrets
+somebody leaked a credential | troubleshooting secrets
+is running a teammate's code dangerous | security
+suspend an account | server-admin
+the only administrator left the company | server-admin
+let the machine fix things on its own at night | server
+environment variables | settings
+send invitations by mail | sign-in
+login with google | sign-in
+nightly tests on our own pc | testing
+the test machine has not reported for a day | testing
+nothing arrives on my computer | troubleshooting
+we both edited the same line | two-people
+merge conflicts | two-people
+host it on my own without docker | without-docker
+best pizza near the office | nothing
+who won the world cup | nothing
+recipe for chocolate cake | nothing
+weather forecast for tomorrow | nothing
+train a neural network on images of cats | nothing
+book a flight to Madrid | nothing
+how tall is mount everest | nothing
+lyrics of a love song | nothing

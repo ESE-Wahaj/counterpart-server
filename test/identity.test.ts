@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { fakeSupabase } from "./fake-supabase.ts";
 import { Browser, PASSWORD, until, world } from "./helpers.ts";
@@ -38,6 +39,10 @@ test("Google and GitHub make an account or open the one with the same address, a
   const again = await trip("github", "ali@test.example"); assert.equal((await again.b.get("/me")).username, "ali");
   assert.equal((await trip("github", "octo@test.example", { meta: { full_name: "Octo", user_name: "Octo-Cat" } }).then((r) => r.b.get("/me"))).username, "octo-cat");
   assert.equal((await fetch(`${w.url}/api/auth/go/facebook`, { redirect: "manual" })).status, 404); assert.deepEqual((await fresh().get("/about")).ways, { google: true, github: true });
+});
+test("signing in to the desktop app with Google: through the browser, and the app gets its own sign-in", async () => {
+  const secret = randomBytes(32).toString("hex"), c = createHash("sha256").update(secret).digest("hex"), { to, b } = await trip("google", "sara@test.example", { next: `/app?c=${c}` }); assert.equal(to, `/app?c=${c}`, "back at the question");
+  const app = fresh(); await app.post("/app/enter", { pass: (await b.post("/app/pass", { challenge: c })).pass, secret }); assert.equal((await app.get("/me")).email, "sara@test.example"); assert.notEqual(app.cookie, b.cookie);
 });
 test("a code from Google counts only in the browser that asked, only with a confirmed address, and never leads to another site", async () => {
   const stolen = await trip("google", "ali@test.example", { steal: true }); assert.equal(stolen.to, "/login?problem=late"); assert.equal(stolen.b.cookie, "");

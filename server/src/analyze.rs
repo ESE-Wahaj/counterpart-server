@@ -157,14 +157,19 @@ static CAMEL: R = re!(r"([a-z0-9])([A-Z])");
 static PAIR: R = re!(r"\b(log|sign) (in|out|up|on)\b");
 static WORD: R = re!(r"[\p{L}\p{N}]{2,}");
 
-pub fn words(text: &str) -> Vec<String> {
+pub fn words(text: &str) -> Vec<String> { let mut seen = HashSet::new(); tokens(text).into_iter().filter(|w| seen.insert(w.clone())).collect() }
+/// Every word in order, also when it comes back.
+pub fn tokens(text: &str) -> Vec<String> {
+    static STOPS: LazyLock<HashSet<&str>> = LazyLock::new(|| STOP.split_whitespace().collect());
     let t = CAMEL.replace_all(text, "$1 $2").to_lowercase();
     let t = PAIR.replace_all(&t, "$1$2");
-    let mut seen = HashSet::new();
-    WORD.find_iter(&t).map(|m| m.as_str()).filter(|w| !STOP.contains(&format!(" {w} "))).map(|w| {
+    WORD.find_iter(&t).map(|m| m.as_str()).filter(|w| !STOPS.contains(w)).map(|w| {
         if let Some(b) = w.strip_suffix("ies") { format!("{b}y") } else if w.ends_with('s') && !w.ends_with("ss") && w.len() > 2 { w[..w.len() - 1].to_string() } else { w.to_string() }
-    }).filter(|w| seen.insert(w.clone())).collect()
+    }).collect()
 }
+/// Words that only make something a question.
+pub fn only_asks(w: &str) -> bool { static A: LazyLock<HashSet<&str>> = LazyLock::new(|| ASKING.split_whitespace().collect()); A.contains(w) }
+pub fn groups() -> impl Iterator<Item = &'static [&'static str]> { SAME.iter().chain(NEAR).copied() }
 pub fn similar(w: &str) -> &'static [&'static str] { SAME.iter().find(|g| g.contains(&w)).copied().unwrap_or(&[]) }
 /// How well a named thing fits a question. Below 0.7 is not worth showing.
 pub fn score(want: &[String], name: &str, path: &str, body: &str, route: bool) -> f64 {

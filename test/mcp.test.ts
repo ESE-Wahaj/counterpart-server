@@ -22,7 +22,7 @@ const modern = (method: string, params: any = {}, headers = {}) => post({ jsonrp
 test("the official client connects and works with the real project", async () => {
   const c = new Client({ name: "test", version: "1" }); await c.connect(new StreamableHTTPClientTransport(new URL(`${w.url}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
   assert.match(c.getInstructions()!, /get_context/);
-  const { tools } = await c.listTools(); assert.equal(tools.length, 22); assert.ok(!tools.some((t) => /approve|secret/.test(t.name)), "no tool can approve or read secrets");
+  const { tools } = await c.listTools(); assert.equal(tools.length, 45); assert.deepEqual(tools.map((t) => t.name).filter((n) => /approve|secret/.test(n)), ["secret_status", "ask_for_secret"], "no tool can approve or read secrets");
   const use = async (name: string, args: any = {}) => { const r: any = await c.callTool({ name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return r.structuredContent ?? r.content[0].text; };
   assert.equal((await use("project_brief")).decisions[0].title, "Orders");
   const ctx = await use("get_context", { task: "let people cancel orders" }); assert.equal(ctx.knowledge[0].body, "Orders are never deleted. [[src/shop.js]]"); assert.deepEqual(ctx.files, ["src/shop.js"]); assert.deepEqual(ctx.connected_files, ["src/db.js"]);
@@ -75,9 +75,9 @@ test("sign-in: the official client connects by address alone, and a person says 
   assert.equal((await exchange()).status, 400, "a code works once");
   const c = new Client({ name: "test", version: "1" }); await c.connect(new StreamableHTTPClientTransport(new URL(place), { authProvider: provider })); assert.equal(((await c.callTool({ name: "read_note", arguments: { title: "Orders" } })) as any).structuredContent.kind, "decision"); await c.close();
   const again = await fetch(`${w.url}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: saved.refresh_token, client_id: info.client_id }) }), next = await again.json(); assert.equal(again.status, 200);
-  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${saved.access_token}` })).status, 401, "the old token ended"); assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${next.access_token}` })).status, 200);
+  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${saved.access_token}` })).status, 200, "other windows of the same app keep working"); assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${next.access_token}` })).status, 200);
   const row = (await sara.browser.get("tokens")).find((x: any) => x.app); assert.equal(row.name, "Test agent"); await sara.browser.raw("DELETE", `tokens/${row.id}`);
-  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${next.access_token}` })).status, 401); assert.equal((await fetch(`${w.url}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: next.refresh_token, client_id: info.client_id }) })).status, 400);
+  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${next.access_token}` })).status, 401); assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${saved.access_token}` })).status, 401); assert.equal((await fetch(`${w.url}/oauth/token`, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: next.refresh_token, client_id: info.client_id }) })).status, 400);
   assert.equal(createHash("sha256").update(verifier).digest("base64url"), q.code_challenge);
 });
 
@@ -85,8 +85,8 @@ test("an admin shapes what agents may use, and each connection can be narrower",
   const list = async () => (await (await modern("tools/list")).json()).result.tools.map((t: any) => t.name) as string[], use = async (name: string, args = {}) => (await (await modern("tools/call", { name, arguments: args })).json()).result;
   await assert.rejects(sara.browser.raw("PUT", "mcp", { off: ["search"] }), /role/); await assert.rejects(ali.api.post("mcp/try", { tool: "project_brief" }), /Only a person/);
   await ali.browser.raw("PUT", "mcp", { off: ["production_status", "made_up"], say: "Prices are in cents." });
-  assert.ok(!(await list()).includes("production_status")); assert.match((await use("production_status")).content[0].text, /switched this tool off/); assert.match((await (await modern("server/discover")).json()).result.instructions, /Prices are in cents/);
-  const page = await ali.browser.get("mcp"), mine = page.connections.find((c: any) => c.name === "agent"); assert.ok(mine.calls > 0); assert.ok(page.calls.some((c: any) => c.tool === "production_status" && !c.ok)); assert.equal(page.tools.filter((t: any) => !t.on).length, 1); assert.ok(!JSON.stringify(page).includes("cancel orders"), "what agents asked is not kept");
+  assert.match((await (await modern("tools/list")).json()).result.tools.find((t: any) => t.name === "production_status").description, /^SWITCHED OFF/, "agents see that it is off"); assert.match((await use("production_status")).content[0].text, /switched production_status off/); assert.match((await (await modern("server/discover")).json()).result.instructions, /Prices are in cents/);
+  const page = await ali.browser.get("mcp"), mine = page.connections.find((c: any) => c.name === "agent"); assert.ok(mine.calls > 0); assert.ok(page.calls.some((c: any) => c.tool === "production_status" && !c.ok)); assert.equal(page.tools.filter((t: any) => t.fits && !t.on).length, 1); assert.ok(!JSON.stringify(page).includes("cancel orders"), "what agents asked is not kept");
   assert.equal((await sara.browser.get("mcp")).connections.length, 0, "others see only their own"); await assert.rejects(sara.browser.raw("PUT", `tokens/${mine.id}`, { tools: [] }), /has ended/);
   await ali.browser.raw("PUT", `tokens/${mine.id}`, { tools: ["search", "fetch"] }); assert.deepEqual((await list()).sort(), ["fetch", "search"]); assert.match((await use("project_brief")).content[0].text, /This connection may not/);
   // An admin can take away from someone else's agent, not add to it.
@@ -95,9 +95,24 @@ test("an admin shapes what agents may use, and each connection can be narrower",
   const tried = await ali.browser.post("mcp/try", { tool: "search", arguments: { query: "orders" } }); assert.equal(tried.ok, true); assert.ok(tried.result.results.length); await assert.rejects(ali.browser.post("mcp/try", { tool: "give_command", arguments: { title: "x", task: "y" } }), /Only tools that read/); await assert.rejects(ali.browser.post("mcp/try", { tool: "production_status" }), /switched/);
   // The program in a linked folder follows the same switches.
   const c = new Client({ name: "t", version: "1" }); await c.connect(new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", "src/cli.ts", "mcp", ali.root], env: { ...process.env } as Record<string, string> }));
-  const names = (await c.listTools()).tools.map((t) => t.name); assert.ok(names.includes("start_work") && !names.includes("production_status")); assert.match(c.getInstructions()!, /Prices are in cents/); await c.close();
-  await ali.browser.raw("PUT", "mcp", { off: [], say: "" }); await ali.browser.raw("PUT", `tokens/${mine.id}`, { tools: null }); assert.equal((await list()).length, 22);
+  const names = (await c.listTools()).tools.map((t) => t.name); assert.ok(names.includes("start_work")); assert.match(c.getInstructions()!, /Prices are in cents/); assert.equal((await c.callTool({ name: "list_requests", arguments: { which: "open" } }) as any).isError, undefined); assert.match((await c.callTool({ name: "agent_status", arguments: {} }) as any).content[0].text, /online/); await c.close();
+  await ali.browser.raw("PUT", "mcp", { off: [], say: "" }); await ali.browser.raw("PUT", `tokens/${mine.id}`, { tools: null }); assert.equal((await list()).length, 45);
 });
+test("a request for a teammate is not lost when the tool is off: the admins see it, and one press makes it", async () => {
+  await ali.browser.raw("PUT", "mcp", { turn: ["ask_teammate", "plan_goal"], on: false }); const hers = (await sara.browser.post("tokens", { name: "Sara's AI", scopes: ["requests", "notes"] })).token;
+  const ask = async (title: string) => (await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_teammate", arguments: { title, need: "A login for our tests", to: "Ali" } } }, { authorization: `Bearer ${hers}` })).json()).result;
+  const no = await ask("Test accounts"); assert.equal(no.isError, true); assert.match(no.content[0].text, /admins were asked.*request is kept/s); await ask("Test accounts");
+  const before = (await ali.browser.get("requests")).length, page = await ali.browser.get("mcp"), kept = page.wishes.filter((x: any) => x.tool === "ask_teammate"); assert.equal(kept.length, 1, "asked twice is one"); assert.equal(kept[0].title, "Test accounts"); assert.equal(kept[0].user, "Sara"); assert.ok(!JSON.stringify(page.wishes).includes("A login"), "only its title is shown");
+  assert.equal((await sara.browser.get("mcp")).wishes.length, 1); await assert.rejects(sara.browser.raw("PUT", "mcp", { turn: ["ask_teammate"], on: true }), /role/);
+  assert.equal((await (await ali.browser.raw("PUT", "mcp", { turn: ["ask_teammate"], on: true })).json()).requests, 1);
+  const all = await ali.browser.get("requests"), made = all.find((r: any) => r.title === "Test accounts"); assert.equal(all.length, before + 1); assert.equal(made.state, "pending", "a person still says yes"); assert.ok(!(await ali.browser.get("mcp")).wishes.some((x: any) => x.tool === "ask_teammate"));
+  const now = await ali.browser.get("mcp"); assert.equal(now.tools.find((t: any) => t.name === "plan_goal").on, false, "one switch leaves the others alone"); assert.equal(now.changed.by, "Ali"); assert.match(now.changed.detail, /switched on: ask_teammate/);
+  const log = await ali.browser.get("log"); assert.ok(log.some((a: any) => a.action === "mcp.set" && a.actor === "Ali")); await assert.rejects(sara.browser.get("log"), /role/); await ali.browser.raw("PUT", "mcp", { turn: ["plan_goal"], on: true });
+  // A connection without the permission can be given it later, by its owner only.
+  const small = (await sara.browser.post("tokens", { name: "small one", scopes: ["notes"] })).token, id = (await sara.browser.get("mcp")).connections.find((c: any) => c.name === "small one").id, tryIt = () => post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ask_teammate", arguments: { title: "Later", need: "x", to: "Ali" } } }, { authorization: `Bearer ${small}` });
+  const r = await tryIt(); assert.equal(r.status, 403); assert.match((await r.json()).error, /\/setup/); await assert.rejects(ali.browser.raw("PUT", `/me/connections/${id}`, { requests: true }), /has ended/); await sara.browser.raw("PUT", `/me/connections/${id}`, { requests: true }); assert.equal((await tryIt()).status, 200);
+});
+
 test("an agent by address says what it does, and its words name the versions and link its conversation", async () => {
   const { token: key } = await sara.browser.post("tokens", { name: "Antigravity", scopes: ["code:read", "requests", "notes"] });
   const use = async (name: string, args: object) => { const r = (await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, { authorization: `Bearer ${key}` })).json() as any).result; return r.isError ? r.content[0].text : r.structuredContent; };

@@ -34,7 +34,8 @@ The same page always shows the state of the order. You can cancel one that is no
 |---|---|
 | Card payments | You pay on the page of Polar, the company that is the seller on your receipt. Your card number never reaches Counterpart |
 | Tax | If your country asks for sales tax, you see it before you pay |
-| Money back | If the licence does not work and we cannot fix that. After a full refund the licence ends, and everybody who is in stays in |
+| Money back | All of it, within 14 days after you paid, for any reason. Press **Ask for the money back** on the Licence page. It usually takes two working days, and your bank may need some more. Until then the licence works. After a full refund it ends, and everybody who is in stays in |
+| After the 14 days | You still get it back if the licence does not work and we cannot fix that. Write to us and name the order number |
 
 For your own server you receive a key, a long text that starts with `CPL1.`. Paste it under **Licence** on your server. It is checked on your server and never contacts ours, so it also works without internet.
 

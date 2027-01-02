@@ -60,6 +60,12 @@ counterpart setup https://your-server/team/project
 
 It signs them in, connects every AI agent on the computer, and keeps the folder in step. **[The complete guide, with a picture of every step](docs/walkthrough.md)**
 
+Only want your AI to know your projects? Connect it once for all of them, without installing a program: [Connect your AI](docs/connect.md). In Claude Code, the plugin does it, and makes Claude look things up by itself:
+
+```
+/plugin install counterpart --marketplace ESE-Wahaj/counterpart-server
+```
+
 Only want to try it? [The desktop app](docs/desktop.md) for Windows, macOS and Linux has the server and the database inside. One line installs it and checks the file first: `irm https://counter-part.org/install.ps1 | iex` in PowerShell, or `curl -fsSL https://counter-part.org/install.sh | sh` on macOS and Linux.
 
 ## How it fits together

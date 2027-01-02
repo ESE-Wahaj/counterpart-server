@@ -16,7 +16,7 @@
 | Terminal sign-in | `cpc_` | Connecting folders | After 90 days |
 | Connected folder | `cpd_` | One project | When ended, or its person leaves |
 | Access token | `cpa_` | One project, only the chosen abilities | On a date you set |
-| Agent connected by address | `cpa_`, renewed with `cpr_` | One project, only what you allowed on the consent page | After an hour, renewed while used. Ending it stops both |
+| Agent connected by address | `cpa_`, renewed with `cpr_` | One project, only what you allowed on the consent page | After an hour, renewed while used. Ending it stops all of it. Several windows of one app can share it: for 15 minutes after a renewal the older half still works. Used later than that, it counts as copied, and the connection ends for everybody |
 
 Abilities: `code:read`, `code:write`, `requests`, `notes`, `production`. **No token can approve requests, manage people or make tokens.** Only a browser session can, so an agent holding a token cannot approve its own work, or change the rules it works under.
 
@@ -41,9 +41,34 @@ The first account on a server becomes its admin. See [what an admin can and cann
 
 Asking for a project you cannot see gives the same answer as one that does not exist.
 
+## Invitations
+
+| Question | Answer |
+|---|---|
+| What does the server keep? | Only a fingerprint of the link. So nobody can read a link out of it, and a lost one is replaced, not shown again |
+| Who can use one? | With an email address: only the account with that address, once. Without: whoever has the link, as often as you chose |
+| Who sees one without the link? | Only the person whose address it is for, after that address was confirmed. Everybody else gets the answer "does not exist" |
+| When does it end? | After 7 days, when it is used, refused, withdrawn or replaced, and when the person who made it may not invite any more |
+| Can somebody who was removed come back? | Not with a link from before. Invitations that wait for them are withdrawn at the same time |
+| Who can send one again? | A team's admins, and a project's admins for their own project. Nobody can pass on more than they may give themselves |
+| Is it written down? | Making, sending again, accepting, refusing and withdrawing are in the audit log, with a shortened address |
+
 ## Secrets
 
-A value is locked on the owner's computer for each receiving computer (X25519, HKDF, AES-256-GCM). The server keeps only locked copies. Changing a value withdraws all old copies.
+- A value is locked on the owner's computer or in their browser, for each receiving computer and browser (X25519, HKDF, AES-256-GCM). The server keeps only locked copies.
+- A browser's private key is made so that no page can read it out, and it stays in that browser.
+- Only the owner can give a secret on. No agent can read one or open one, and no token can.
+- A secret that is opened once is deleted for that person in the same step, so it cannot be opened twice.
+- The number of starts is counted under a lock. Many starts at the same moment do not get past it.
+- The limit: the server says which computers belong to whom, and sends the web page that locks. Whoever controls the server could misuse both. See [Secrets](secrets.md#good-to-know).
+
+## Chat and notifications
+
+- What an agent writes always carries the agent's name. It cannot write as the person.
+- Messages with a real key in them are refused.
+- A push message is empty. It goes only to the push services of Google, Mozilla, Apple and Microsoft.
+- An email never approves anything, and shows no address from somebody else's title.
+- Kinds of requests are chosen by the agent that asks. A rule for one kind is a convenience, not a wall, so keep the daily number low.
 
 ## Running other people's code
 
@@ -64,10 +89,11 @@ A value is locked on the owner's computer for each receiving computer (X25519, H
 
 ## Agents that connect by address
 
-- Sign-in follows the MCP rules: OAuth with PKCE (S256), exact return addresses, codes that work once, and tokens bound to this server and one project.
+- Sign-in follows the MCP rules: OAuth with PKCE (S256), exact return addresses, codes that work once, and tokens bound to this server. A token opens one project, or the projects its owner chose. Every call checks the person's role again, so a token never opens more than its owner may see.
 - A browser's sign-in is never accepted at the MCP address, and other websites are refused.
 - No tool can approve anything or read a secret.
-- A new agent may only read code and read and write notes, unless you tick more. You choose how long the connection lasts: 1, 7, 30 or 90 days, normally 30. One that is not used for 14 days ends by itself.
+- A new agent may read code, read and write notes, and make requests, unless you change that. Seeing production is off. You choose how long the connection lasts: from 1 day to one year, normally 90 days. One that is not used for 30 days ends by itself.
+- An admin can keep connections for many projects out of a project. An AI that sees this project then sees no other one through the same connection.
 - You get an email when an agent was connected in your name, if the server can send email.
 - Notes and errors come from people and programs. Agents are told to treat them as information, not orders. That lowers the risk of planted instructions, and does not remove it. What removes the worst of it is that a command from an AI waits for a person, unless you allowed that person's AI beforehand. With such a rule, planted instructions could start a build. The checks and the reading of risky changes still apply.
 
@@ -88,6 +114,17 @@ A value is locked on the owner's computer for each receiving computer (X25519, H
 - Notes an agent writes are plain notes, marked with its name. A person decides what becomes a decision.
 - Which program builds is picked from a fixed list. A web page can never set a command for it.
 
+## Your own agents and API calls
+
+| Question | Answer |
+|---|---|
+| How are model keys and hidden values kept? | Encrypted with `SERVER_KEY`, and used only on the server. No page, tool or token returns one |
+| Can a key be sent to another address? | No. It belongs to the address it was entered with |
+| What may an [agent of the team](your-agents.md) do? | What its admin ticked, and never more than the person who started it. It does not count as a person, so it approves nothing |
+| What does it see of private things? | Nothing. Secrets, private conversations and news for one person are left out, because the team can read its answers |
+| Where does its input go? | To the maker of the model your admin chose |
+| Can a [call](calls.md) reach into the server's own network? | No. The address is looked up and checked first, and redirects are not followed |
+
 ## Known limits
 
 Say these openly.
@@ -102,7 +139,7 @@ Say these openly.
 - Whoever runs the server could hand out a false key for a new computer. Teams that need more should compare fingerprints in person.
 - Whoever has the server's database can read the code and notes in it, whatever the control room shows. Only secrets are locked. Run your own server if that matters.
 - Someone who was removed keeps what is already on their computer. Change the secrets they knew.
-- Email addresses are not checked, because the server sends no email. With open accounts somebody can sign up with an address that is not theirs. An invitation can be tied to an address, but on an open server that proves little, so send the link privately.
+- Email addresses are not checked, because the server sends no email. With open accounts somebody can sign up with an address that is not theirs. An invitation can be tied to an address, but on an open server that proves little, so send the link privately. Such a server never shows people the invitations for their address. With Supabase every address is confirmed first, and then it does.
 - There is no two-step sign-in yet. With Google or GitHub, theirs protects you.
 - The sign-in and sign-up pages tell a visitor that an address has an account, and which way opens it. See [Sign in and email](sign-in.md).
 - Slow-downs for wrong passwords are counted by each server copy separately.
