@@ -128,3 +128,20 @@ Then somebody who learns your password still cannot get in without your phone.
 ## Forgotten password
 
 Press **Forgot your password?** on the sign-in page, and you get a link by email. If the server sends no email, ask the person who runs it. They make a link that works once, for one hour. A new password signs you out everywhere and disconnects every computer. See [The control room](server-admin.md).
+
+## Your data, and deleting your account
+
+Both are at the end of the **Account** page.
+
+| You press | You get |
+|---|---|
+| **Download my data** | One file (JSON) with your account, teams, sign-ins, requests, goals, notes, messages, sheet rows, conversations and history. Code is not in it. No key or password is in it either |
+| **Delete my account** | First a list of what goes and what stays. Then you confirm with your email address, your password, and the code from your phone if you use one |
+
+| Goes | Stays |
+|---|---|
+| Your name, address, sign-ins and connected computers | What you gave to a team, as from "Someone who left" |
+| Your conversations with agents | Teams with other people in them |
+| Your own space with its projects, and teams where you are alone | Files on your own computer |
+
+It cannot be undone. Two things have to be settled first: a team needs another **owner** if you are its only one, and nobody else may still work in a project in your own space. Whoever runs the server hands that over before leaving.

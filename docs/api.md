@@ -18,6 +18,8 @@ curl -H "Authorization: Bearer cpa_..." https://your-server/api/projects/<id>/br
 | POST | `/signup`, `/login`, `/logout`, `/reset` | |
 | GET, PATCH | `/me` | You, your teams and projects |
 | POST | `/login/second` | After a sign-in that answered `second: true`: `{code}`, from the phone or a spare one |
+| GET | `/me/data` | A file with what the server keeps about you. Only from a browser |
+| GET, POST | `/me/leave` | What goes and what stays if you delete your account. POST `{email, password, code}` deletes it. Only from a browser |
 | GET, POST | `/me/second`, `/me/second/on`, `/me/second/codes`, `/me/second/off` | Two-step sign-in of your own account. Only from a browser |
 | GET, DELETE | `/me/access`, `/me/access/{sessions or tokens}/{id}` | Browsers and computers with access |
 | GET, POST | `/me/news` | What waits for you in all projects. POST `{ids}` or `{all: true}` marks as seen, `{mail: false}` stops the emails |

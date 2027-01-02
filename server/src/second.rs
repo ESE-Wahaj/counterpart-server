@@ -34,7 +34,7 @@ fn kept(list: &[String]) -> Vec<String> { list.iter().map(|c| sha(plain(c))).col
 pub async fn on(app: &App, user: &str) -> Result<bool, Fail> { Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM second_steps WHERE user_id = $1 AND since IS NOT NULL)").bind(user).fetch_one(&app.db).await?) }
 
 /// True when this code is right now theirs. It is used up by asking, also when two browsers send the same one at once.
-async fn proves(app: &App, user: &str, code: &str) -> Result<bool, Fail> {
+pub async fn proves(app: &App, user: &str, code: &str) -> Result<bool, Fail> {
     app.limit(format!("second {user}"), 10.0, 0.5)?;
     let code = plain(code);
     let Some(sealed) = sqlx::query_scalar::<_, Vec<u8>>("SELECT sealed FROM second_steps WHERE user_id = $1").bind(user).fetch_optional(&app.db).await? else { return Ok(false) };
@@ -44,7 +44,7 @@ async fn proves(app: &App, user: &str, code: &str) -> Result<bool, Fail> {
     }
     Ok(run!(&app.db, "UPDATE second_steps SET spare = array_remove(spare, $2) WHERE user_id = $1 AND since IS NOT NULL AND $2 = ANY(spare)", user, sha(code)) == 1)
 }
-const WRONG: &str = "That code is not right. Wait for the next one, and check that the clock of your phone is right.";
+pub const WRONG: &str = "That code is not right. Wait for the next one, and check that the clock of your phone is right.";
 
 fn half(app: &App, value: &str, seconds: i64) -> String { format!("{HALF}={value}; Path=/api/login/second; HttpOnly; SameSite=Lax; Max-Age={seconds}{}", if app.set.secure { "; Secure" } else { "" }) }
 /// The cookie for somebody who still owes the code.
@@ -70,7 +70,7 @@ pub async fn enter(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Result
 }
 
 // ---- on the account page ----
-async fn has_password(app: &App, user: &str) -> Result<bool, Fail> { Ok(sqlx::query_scalar("SELECT CASE WHEN auth_id IS NULL OR NOT $2 THEN pass <> '' ELSE 'password' = ANY(coalesce(ways, '{}')) END FROM users WHERE id = $1").bind(user).bind(app.set.supabase.is_some()).fetch_one(&app.db).await?) }
+pub async fn has_password(app: &App, user: &str) -> Result<bool, Fail> { Ok(sqlx::query_scalar("SELECT CASE WHEN auth_id IS NULL OR NOT $2 THEN pass <> '' ELSE 'password' = ANY(coalesce(ways, '{}')) END FROM users WHERE id = $1").bind(user).bind(app.set.supabase.is_some()).fetch_one(&app.db).await?) }
 pub async fn show(State(app): St, who: Caller) -> Out {
     who.person()?;
     let row: Option<(i64, i32)> = sqlx::query_as("SELECT since, cardinality(spare) FROM second_steps WHERE user_id = $1 AND since IS NOT NULL").bind(&who.user).fetch_optional(&app.db).await?;
