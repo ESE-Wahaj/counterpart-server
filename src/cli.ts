@@ -37,7 +37,7 @@ Set up
   counterpart chats on [--share]      Keep conversations with agents, and what came of them
 
 Day to day
-  counterpart status             What is happening here
+  counterpart status [--json]    What is happening here
   counterpart share [text]       Check and share your work now
   counterpart pull [--markers]   Get the newest version. --markers shows clashes in the files
   counterpart undo               Put files back as before the last sync, and pause
@@ -301,7 +301,7 @@ async function main() {
     return;
   }
   const { values: opt, positionals: args } = parseArgs({ args: argv, allowPositionals: true, options: {
-    share: { type: "boolean" }, off: { type: "boolean" }, everywhere: { type: "boolean" }, watch: { type: "boolean" }, here: { type: "boolean" }, write: { type: "boolean" }, port: { type: "string" }, lan: { type: "boolean" }, "open-signup": { type: "boolean" }, fingerprint: { type: "string" }, markers: { type: "boolean" }, "no-open": { type: "boolean" }, check: { type: "string" }, kit: { type: "boolean" }, "test-computer": { type: "string" }, to: { type: "string" }, csv: { type: "boolean" }, "allow-deletes": { type: "boolean" }, for: { type: "string" }, remind: { type: "string" }, "only-me": { type: "boolean" }, days: { type: "string" }, uses: { type: "string" }, once: { type: "boolean" }, these: { type: "boolean" }, "dry-run": { type: "boolean" }, url: { type: "string" }, header: { type: "string", multiple: true }, writes: { type: "boolean" }, run: { type: "string" }, minutes: { type: "string" }, "no-wait": { type: "boolean" },
+    share: { type: "boolean" }, off: { type: "boolean" }, everywhere: { type: "boolean" }, watch: { type: "boolean" }, here: { type: "boolean" }, write: { type: "boolean" }, port: { type: "string" }, lan: { type: "boolean" }, "open-signup": { type: "boolean" }, fingerprint: { type: "string" }, markers: { type: "boolean" }, "no-open": { type: "boolean" }, check: { type: "string" }, kit: { type: "boolean" }, "test-computer": { type: "string" }, to: { type: "string" }, csv: { type: "boolean" }, json: { type: "boolean" }, "allow-deletes": { type: "boolean" }, for: { type: "string" }, remind: { type: "string" }, "only-me": { type: "boolean" }, days: { type: "string" }, uses: { type: "string" }, once: { type: "boolean" }, these: { type: "boolean" }, "dry-run": { type: "boolean" }, url: { type: "string" }, header: { type: "string", multiple: true }, writes: { type: "boolean" }, run: { type: "string" }, minutes: { type: "string" }, "no-wait": { type: "boolean" },
   } });
   if (["help", "--help", "-h"].includes(command)) return console.log(HELP);
   if (["version", "--version"].includes(command)) return console.log(JSON.parse(readFileSync(new URL(import.meta.url.endsWith("/cli.js") ? "package.json" : "../package.json", import.meta.url), "utf8")).version);
@@ -405,15 +405,23 @@ async function main() {
     }
     case "status": {
       const b = await api.get("brief"), { manifest, big } = ws.scan(), dirty = ws.dirty(manifest), state = ws.state(), why = ws.guard();
+      const waiting = [
+        ...b.requests.filter((r: any) => r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))).map((r: any) => ({ kind: "approval", id: r.id, title: r.title })),
+        ...b.requests.filter((r: any) => r.state === "review" && r.assignee === local.user).map((r: any) => ({ kind: "review", id: r.id, title: r.title })),
+        ...b.requests.filter((r: any) => r.requester === local.user && r.state === "question").map((r: any) => ({ kind: "question", id: r.id, title: r.title })),
+      ];
+      if (opt.json) return console.log(JSON.stringify({
+        project: b.project, version: state.base ?? null, newestVersion: b.version ?? null, guard: why ?? null, unshared: dirty, tooLarge: big,
+        members: (b.members as Member[]).map((m) => ({ id: m.id, name: m.name, you: m.id === local.user, doing: m.doing ?? m.status.split("\n")[0] })),
+          waiting,
+        }));
       console.log(`${b.project}: you have version ${state.base ?? "none"}, newest is ${b.version ?? "none"}`);
       if (why) console.log(why);
       console.log(dirty.length ? `Not shared yet: ${dirty.slice(0, 20).join(", ")}${dirty.length > 20 ? ` and ${dirty.length - 20} more` : ""}` : "Everything here is shared.");
       if (big.length) console.log(`Larger than 5 MB, so not shared: ${big.join(", ")}`);
       for (const m of b.members as Member[]) console.log(`  ${m.name}${m.id === local.user ? " (you)" : ""}: ${m.doing ?? m.status.split("\n")[0]}`);
-      for (const r of b.requests) if (r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))) console.log(`Waiting for approval: #${r.id} ${r.title}`);
-      for (const r of b.requests) if (r.state === "review" && r.assignee === local.user) console.log(`Waiting for you to read what was built: #${r.id} ${r.title}`);
-      for (const r of b.requests) if (r.requester === local.user && r.state === "question") console.log(`Question for you: #${r.id} ${r.title}`);
-      return;
+      for (const r of waiting) console.log(r.kind === "approval" ? `Waiting for approval: #${r.id} ${r.title}` : r.kind === "review" ? `Waiting for you to read what was built: #${r.id} ${r.title}` : `Question for you: #${r.id} ${r.title}`);
+          return;
     }
     case "share": case "publish": return share(args.join(" ") || "Update");
     case "pull": {
