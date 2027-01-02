@@ -105,6 +105,8 @@ All under `/projects/{id}`.
 | POST | `/notes/{n}/right` | person | Confirm a note that may be out of date |
 | POST | `/notes/{n}/accept`, `/refuse`, `/retire` | person | Decide about a decision, or about a change an agent proposed |
 | POST | `/notes/{n}/pin`, `/review` | person | `{on}`, and `{at}` in milliseconds |
+| GET, POST | `/hooks` | person | [Webhooks](webhooks.md) of the project: `{name, url, events}`. The answer has the key, once |
+| PUT, DELETE, POST | `/hooks/{id}` | person | Change `{events, active}`, delete, or send a test. `{post}` sends one of the last messages again |
 | GET, PUT | `/alerts` | person | News for the team: `{hook, mail, events}`. `events` is `{on, areas, targets, mail, digest: {hour, tz}}`, and `on` holds `test.new_failure`, `test.works_again` or `production.error_spike` |
 | GET | `/tests`, `/tests/{n}` | requests, notes | Runs, test computers and what is broken now, or one run with its problems |
 | POST | `/tests` | test computer | Report a run. The fields are in [Test computers](testing.md#report-a-run) |
