@@ -1,0 +1,7 @@
+-- Trying an API by hand or by an agent: saved calls, the places they go to, and what was sent lately (never the answers).
+CREATE TABLE envs (id text PRIMARY KEY, project_id text NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL, url text NOT NULL, vars jsonb NOT NULL DEFAULT '{}', hidden text[] NOT NULL DEFAULT '{}', sealed bytea,
+  writes boolean NOT NULL DEFAULT false, agents boolean NOT NULL DEFAULT false, created bigint NOT NULL DEFAULT now_ms(), UNIQUE (project_id, name));
+CREATE TABLE calls (project_id text NOT NULL REFERENCES projects ON DELETE CASCADE, number integer NOT NULL, folder text NOT NULL DEFAULT '', title text NOT NULL, about text NOT NULL DEFAULT '', method text NOT NULL, path text NOT NULL, headers jsonb NOT NULL DEFAULT '{}', body text NOT NULL DEFAULT '',
+  expect jsonb NOT NULL DEFAULT '{}', take jsonb NOT NULL DEFAULT '{}', by_whom text REFERENCES users ON DELETE SET NULL, edition integer NOT NULL DEFAULT 1, updated bigint NOT NULL DEFAULT now_ms(), PRIMARY KEY (project_id, number));
+CREATE TABLE call_log (id bigserial PRIMARY KEY, project_id text NOT NULL REFERENCES projects ON DELETE CASCADE, user_id text NOT NULL REFERENCES users ON DELETE CASCADE, app text NOT NULL DEFAULT '', env text NOT NULL, number integer, method text NOT NULL, path text NOT NULL, status integer, ms integer NOT NULL, size integer NOT NULL DEFAULT 0, ok boolean NOT NULL, at bigint NOT NULL DEFAULT now_ms());
+CREATE INDEX call_log_new ON call_log (project_id, id DESC);

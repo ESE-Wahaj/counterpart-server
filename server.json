@@ -3,7 +3,7 @@
   "name": "io.github.ESE-Wahaj/counterpart",
   "title": "Counterpart",
   "description": "Shared memory for teams with AI agents: decisions, notes, code, and requests between teammates.",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "websiteUrl": "https://counter-part.org",
   "repository": {
     "url": "https://github.com/ESE-Wahaj/counterpart-server",

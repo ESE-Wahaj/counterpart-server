@@ -1,20 +1,44 @@
 # The map
 
-The map shows people, files, routes, requests and notes, and how they are connected.
+The map shows everything in your project as a tree: parents on the left, what they hold on the right.
 
-![The project as glass balls over a galaxy](images/map.jpg)
+![The code of a project as a tree over a galaxy](images/map-tree.webp)
+
+| Tab | Shows |
+|---|---|
+| **Knowledge base** | Decisions, notes in their folders, handoffs, requests, and the people |
+| **Code base** | Folders inside folders, their files, and the routes a file offers |
 
 | Do | To |
 |---|---|
-| Click anything | Open its code, history and links beside the map |
-| Click a person | See what they are doing and what they built |
-| Scroll, drag, double-click | Zoom, move, show everything |
+| Click a folder | Open or close it |
+| Click a file, note, request or person | Open it beside the map. The way to it lights up, and dashed lines lead to what it uses |
+| Press the small **i** on a folder | See what is in it: kinds of files, who changed it last |
+| Press **Ask a teammate about this** | Start a request about it, without leaving the map |
+| Scroll, drag, pinch | Zoom and move |
+| Use the arrow keys | Walk through the tree. Enter opens |
+| Press the buttons at the lower right | Open everything, close everything, or see it all |
+| Search above the map | Find something, however deep it lies |
 | Click a name in the list | Hide or show that kind |
-| Search above the map | Find something with the keyboard |
 | Colour by person | See who last changed what |
 | Calm background | Hide the galaxy, for reading longer |
 
-Each kind has its own colour and sign, shown in the list. Files of one folder stay in one soft field. Something that pulses is being edited right now.
+A dot that glows on a file means somebody is editing it right now. In a large project only the first levels are open, and a very long folder shows its first 60 entries.
+
+Two more views are in the list beside the map. **Boxes** lays every folder out as a box with its files inside. **Links** shows what belongs together, wherever it lies.
+
+## The colours
+
+| Colour | Files |
+|---|---|
+| Blue | Code |
+| Turquoise | Tests |
+| Violet | Markdown and text |
+| Grey | Settings and data |
+| Pink | Styles |
+| Green | Pictures and media |
+
+The ending, such as TS or MD, is written on the sheet, so you never need the colour alone. Routes, requests, notes, decisions and handoffs each have a sign of their own.
 
 ## Where the lines come from
 

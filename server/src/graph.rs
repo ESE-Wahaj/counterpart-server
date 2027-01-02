@@ -1,5 +1,5 @@
 //! The project map, search, and the summary agents read when they start.
-use crate::{analyze, code, base::*, notes, requests, rows, teams};
+use crate::{analyze, code, base::*, recall::{self, Of}, requests, rows, teams};
 use axum::{Json, extract::{Path, Query, State}};
 use serde_json::{Value, json};
 use std::{collections::{HashMap, HashSet}, sync::{Arc, LazyLock, Mutex}};
@@ -54,7 +54,7 @@ pub async fn graph(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
     let routes = routes(db, &p, &promises).await?;
     let asked: Vec<(i32, String, String, String, Option<i32>)> = sqlx::query_as("SELECT number, title, requester, state, version FROM requests WHERE project_id = $1 AND state NOT IN ('declined','cancelled') ORDER BY number DESC LIMIT 500").bind(&p).fetch_all(db).await?;
     let built: Vec<(i32, String)> = sqlx::query_as("SELECT r.number, c.path FROM requests r JOIN changes c ON c.project_id = $1 AND c.version = r.version JOIN tree t ON t.project_id = $1 AND t.path = c.path WHERE r.project_id = $1 AND r.state NOT IN ('declined','cancelled') LIMIT 5000").bind(&p).fetch_all(db).await?;
-    let notes: Vec<(i32, String, String, String)> = sqlx::query_as("SELECT number, title, kind, author FROM notes WHERE project_id = $1 ORDER BY updated DESC LIMIT 2000").bind(&p).fetch_all(db).await?;
+    let notes: Vec<(i32, String, String, String, String, String)> = sqlx::query_as("SELECT number, title, kind, author, state, folder FROM notes WHERE project_id = $1 ORDER BY updated DESC LIMIT 2000").bind(&p).fetch_all(db).await?;
     let targets: Vec<(i32, String)> = sqlx::query_as("SELECT note, target FROM note_links WHERE project_id = $1").bind(&p).fetch_all(db).await?;
 
     let (asked, built, promises) = if who.may("requests") { (asked, built, promises) } else { Default::default() };
@@ -76,7 +76,7 @@ pub async fn graph(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
     for pr in &promises { for c in pr["contract"].as_array().into_iter().flatten() { for r in &routes {
         if analyze::calls_route(c["method"].as_str().unwrap_or(""), c["path"].as_str().unwrap_or(""), &r.name) { edges.insert((format!("m:{}", pr["requester"].as_str().unwrap_or("")), format!("c:{}:{}", r.path, r.name), "relies")); }
     } } }
-    for (n, title, kind, author) in &notes { nodes.push(json!({ "id": format!("n:{n}"), "kind": kind, "label": title, "member": author, "number": n })); }
+    for (n, title, kind, author, state, folder) in &notes { nodes.push(json!({ "id": format!("n:{n}"), "kind": kind, "label": title, "member": author, "number": n, "state": state, "folder": folder })); }
     // A link may name a note, a file by path or name, a route, or a request like #12.
     let by_title: HashMap<String, i32> = notes.iter().map(|n| (n.1.to_lowercase(), n.0)).collect();
     let mut by_name: HashMap<&str, Option<&str>> = HashMap::new();
@@ -102,11 +102,14 @@ pub async fn lookup(db: &sqlx::PgPool, p: &str, q: &str, limit: usize) -> Result
     let promises = requests::promises(db, p).await?;
     for r in routes(db, p, &promises).await?.into_iter().filter(|r| !have.contains(&(r.path.clone(), r.name.clone()))) { found.push((analyze::score(&want, &r.name, &r.path, &r.snippet, true), "route".into(), r)); }
     found.retain(|f| f.0 >= 0.7);
+    // Code that means the same in other words. It comes after what matched, and only when it is close.
+    let near = recall::ask(db, p, Of::Code, q, limit, |_| true).await?;
+    for (d, h) in near.into_iter().filter(|x| x.1.score >= 0.45) { if !found.iter().any(|f| f.2.path == d.id && f.2.name == d.title) { found.push((0.69, d.kind, Known { name: d.title, path: d.id, line: h.line, snippet: h.passage.split_once('\n').map_or("", |x| x.1).to_string() })); } }
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found.truncate(limit);
     let paths: Vec<&str> = found.iter().map(|f| f.2.path.as_str()).collect();
     let owners: HashMap<String, String> = sqlx::query_as::<_, (String, String)>("SELECT t.path, u.name FROM tree t JOIN users u ON u.id = t.author WHERE t.project_id = $1 AND t.path = ANY($2)").bind(p).bind(paths).fetch_all(db).await?.into_iter().collect();
-    Ok(found.into_iter().map(|(_, kind, k)| json!({ "kind": kind, "name": k.name, "file": k.path, "line": k.line, "snippet": k.snippet, "owner": owners.get(&k.path) })).collect())
+    Ok(found.into_iter().map(|(s, kind, k)| json!({ "score": s, "kind": kind, "name": k.name, "file": k.path, "line": k.line, "snippet": k.snippet, "owner": owners.get(&k.path) })).collect())
 }
 pub async fn find(State(app): St, who: Caller, Path(p): Path<String>, Query(q): Query<HashMap<String, String>>) -> Out {
     enter(&app, &who, &p, Role::Read, "code:read").await?;
@@ -117,36 +120,43 @@ pub async fn find(State(app): St, who: Caller, Path(p): Path<String>, Query(q): 
     let asked: Vec<Value> = open.into_iter().filter(|(_, t, _)| analyze::score(&want, t, "", "", false) >= 1.4).take(5).map(|(n, t, s)| json!({ "id": n, "title": t, "state": s })).collect();
     Ok(Json(json!({ "code": lookup(&app.db, &p, q, 8).await?, "requests": if who.may("requests") { asked } else { vec![] } })))
 }
-/// Notes that answer a question, best first. One matching word is enough to look at a note, and how much of the question it covers decides whether it is shown.
+/// Notes that answer a question, best first: by what they mean, and by the very words of their title.
 pub async fn remembered(db: &sqlx::PgPool, p: &str, q: &str, most: usize) -> Result<Vec<Value>, Fail> {
-    let want = analyze::asked(q);
-    let words = want.iter().flat_map(|w| std::iter::once(w.clone()).chain(analyze::near(w).map(str::to_string))).map(|w| format!("'{}':*", w.replace(['\'', '\\'], ""))).collect::<Vec<_>>().join(" | ");
+    let hits = recall::ask(db, p, Of::Memory, q, 40, |d| d.id.starts_with("n:")).await?;
+    let mut v: Vec<(f64, Value)> = hits.iter().map(|(d, h)| (f64::from(h.score) - if d.state == "retired" { 0.3 } else { 0.0 }, json!({ "number": d.id[2..].parse::<i32>().unwrap_or(0), "kind": d.kind, "state": d.state, "title": d.title, "preview": recall::glimpse(h, q) }))).collect();
     let like = format!("%{}%", q.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let found = rows!(db, "SELECT jsonb_build_object('number', number, 'kind', kind, 'state', state, 'title', title, 'body', left(body, 20000), 'preview', left(body, 120), 'exact', title ILIKE $2 OR words @@ plainto_tsquery('simple', $4)) FROM notes WHERE project_id = $1 AND (title ILIKE $2 OR ($3 <> '' AND words @@ nullif($3, '')::tsquery)) ORDER BY title ILIKE $2 DESC, ts_rank(words, nullif($3, '')::tsquery) DESC NULLS LAST, updated DESC LIMIT 200", p, &like, &words, q);
-    let mut v: Vec<(f64, Value)> = found.into_iter().map(|n| (analyze::fits(&want, n["title"].as_str().unwrap_or(""), n["body"].as_str().unwrap_or("")) + if n["exact"] == true { 2.0 } else { 0.0 } - if n["state"] == "retired" { 0.5 } else { 0.0 }, n)).filter(|n| n.0 >= 0.45).collect();
+    for n in rows!(db, "SELECT jsonb_build_object('number', number, 'kind', kind, 'state', state, 'title', title, 'preview', left(body, 180)) FROM notes WHERE project_id = $1 AND title ILIKE $2 ORDER BY length(title), updated DESC LIMIT 20", p, &like) {
+        match v.iter_mut().find(|x| x.1["number"] == n["number"]) { Some(x) => x.0 += 1.0, None => v.push((if n["state"] == "retired" { 0.7 } else { 1.0 }, n)) }
+    }
     v.sort_by(|a, b| b.0.total_cmp(&a.0)); v.truncate(most);
-    Ok(v.into_iter().map(|(_, mut n)| { n.as_object_mut().unwrap().remove("body"); n }).collect())
+    Ok(v.into_iter().map(|(s, mut n)| { n["score"] = json!((s * 100.0).round() / 100.0); n }).collect())
 }
-/// One box that finds files, code, notes and requests.
+/// One box that finds files, code, notes, requests, test problems and rows of sheets. The best answer is first, whatever it is.
 pub async fn search(State(app): St, who: Caller, Path(p): Path<String>, Query(q): Query<HashMap<String, String>>) -> Out {
     // Each kind of result needs its own permission, so an agent that may only read notes can still look for one.
     enter(&app, &who, &p, Role::Read, who.reads()).await?;
-    let q = q.get("q").map_or("", |s| s).trim().chars().take(200).collect::<String>();
+    let q = q.get("q").map_or("", |s| s).trim().chars().take(400).collect::<String>();
     if q.is_empty() { return Ok(Json(json!([]))); }
     let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-    let see_code = who.may("code:read");
-    let mut out = if !see_code { vec![] } else { rows!(&app.db, "SELECT jsonb_build_object('kind', 'file', 'id', 'f:' || path, 'title', path) FROM tree WHERE project_id = $1 AND path ILIKE $2 ORDER BY length(path) LIMIT 12", &p, &like) };
-    if who.may("notes") { out.extend(remembered(&app.db, &p, &q, 8).await?.into_iter().map(|n| json!({ "kind": n["kind"], "id": format!("n:{}", n["number"]), "title": n["title"], "detail": if n["state"] == "accepted" { n["preview"].as_str().unwrap_or("").to_string() } else { format!("{}: {}", n["state"].as_str().unwrap_or(""), n["preview"].as_str().unwrap_or("")) } }))); }
-    if who.may("notes") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'chat', 'id', 'h:' || c.number, 'title', c.title, 'detail', u.name || ' with ' || c.agent) FROM chats c JOIN users u ON u.id = c.user_id WHERE c.project_id = $1 AND (c.shared OR c.user_id = $4) AND (c.title ILIKE $2 OR EXISTS (SELECT 1 FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND l.words @@ plainto_tsquery('simple', $3))) ORDER BY c.updated DESC LIMIT 5", &p, &like, &q, &who.user)); }
-    if who.may("requests") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'request', 'id', 'r:' || number, 'title', title, 'detail', '#' || number || ' ' || state) FROM requests WHERE project_id = $1 AND (title ILIKE $2 OR '#' || number = $3) ORDER BY number DESC LIMIT 8", &p, &like, &q)); }
-    if see_code { for f in lookup(&app.db, &p, &q, 10).await? { let (k, n, file) = (f["kind"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""), f["file"].as_str().unwrap_or("")); out.push(json!({ "kind": k, "id": if k == "route" { format!("c:{file}:{n}") } else { format!("f:{file}") }, "title": n, "detail": format!("{file}:{}", f["line"]), "line": f["line"] })); } }
-    Ok(Json(json!(out)))
+    let (see_code, see_notes, see_asked, low) = (who.may("code:read"), who.may("notes"), who.may("requests"), q.to_lowercase());
+    let mut out: Vec<(f64, Value)> = vec![];
+    if see_code { for f in sqlx::query_scalar::<_, String>("SELECT path FROM tree WHERE project_id = $1 AND path ILIKE $2 ORDER BY length(path) LIMIT 12").bind(&p).bind(&like).fetch_all(&app.db).await? { let name = f.rsplit('/').next().unwrap_or("").to_lowercase(); out.push((if name == low || f.to_lowercase() == low { 3.0 } else if name.starts_with(&low) { 1.1 } else { 0.6 }, json!({ "kind": "file", "id": format!("f:{f}"), "title": f }))); } }
+    if see_notes { out.extend(remembered(&app.db, &p, &q, 10).await?.into_iter().map(|n| { let said = n["preview"].as_str().unwrap_or(""); (n["score"].as_f64().unwrap_or(0.0), json!({ "kind": n["kind"], "id": format!("n:{}", n["number"]), "title": n["title"], "detail": if n["state"] == "accepted" { said.to_string() } else { format!("{}: {said}", n["state"].as_str().unwrap_or("")) } })) })); }
+    let hits = recall::ask(&app.db, &p, Of::Memory, &q, 14, move |d| match d.id.as_bytes()[0] { b'r' => see_asked, b's' => see_notes, b't' => see_notes || see_asked, b'f' => see_code, _ => false }).await?;
+    out.extend(hits.iter().map(|(d, h)| { let said = recall::glimpse(h, &q); let mut v = json!({ "kind": d.kind, "id": d.id, "title": d.title, "detail": if d.kind == "request" { format!("#{} {}: {said}", &d.id[2..], d.state) } else { said } }); if d.kind == "file" { v["line"] = json!(h.line); } (f64::from(h.score) - if ["declined", "cancelled"].contains(&d.state.as_str()) { 0.2 } else { 0.0 }, v) }));
+    if see_notes { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'chat', 'id', 'h:' || c.number, 'title', c.title, 'detail', u.name || ' with ' || c.agent) FROM chats c JOIN users u ON u.id = c.user_id WHERE c.project_id = $1 AND (c.shared OR c.user_id = $4) AND (c.title ILIKE $2 OR EXISTS (SELECT 1 FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND l.words @@ plainto_tsquery('simple', $3))) ORDER BY c.updated DESC LIMIT 5", &p, &like, &q, who.own()).into_iter().map(|c| (0.4, c))); }
+    if who.may("notes") { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'message', 'id', 'm:' || m.id, 'title', left(m.body, 120), 'detail', u.name || CASE WHEN m.app <> '' THEN ' with ' || m.app ELSE '' END || ' in the team chat') FROM messages m JOIN users u ON u.id = m.author WHERE m.project_id = $1 AND NOT m.gone AND (m.words @@ plainto_tsquery('simple', $3) OR m.body ILIKE $2) ORDER BY m.id DESC LIMIT 6", &p, &like, &q).into_iter().map(|c| (0.4, c))); }
+    if see_asked { out.extend(rows!(&app.db, "SELECT jsonb_build_object('kind', 'request', 'id', 'r:' || number, 'title', title, 'detail', '#' || number || ' ' || state) FROM requests WHERE project_id = $1 AND (title ILIKE $2 OR '#' || number = $3) ORDER BY number DESC LIMIT 8", &p, &like, &q).into_iter().map(|r| (1.0, r))); }
+    if see_code { for f in lookup(&app.db, &p, &q, 10).await? { let (k, n, file) = (f["kind"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""), f["file"].as_str().unwrap_or("")); out.push((f["score"].as_f64().unwrap_or(0.0) / 3.0, json!({ "kind": k, "id": if k == "route" { format!("c:{file}:{n}") } else { format!("f:{file}") }, "title": n, "detail": format!("{file}:{}", f["line"]), "line": f["line"] }))); } }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut seen = HashSet::new();
+    Ok(Json(json!(out.into_iter().filter(|(_, v)| seen.insert((v["id"].as_str().unwrap_or("").to_string(), v["kind"] != "file" && v["id"].as_str().is_some_and(|i| i.starts_with("f:")), if v["kind"] == "export" { v["title"].as_str().unwrap_or("").to_string() } else { String::new() }))).take(30).map(|x| x.1).collect::<Vec<_>>())))
 }
 
 pub async fn brief(State(app): St, who: Caller, Path(p): Path<String>) -> Out {
     enter(&app, &who, &p, Role::Read, who.reads()).await?;
     let db = &app.db;
-    let (members, promises, secrets) = tokio::try_join!(teams::members(db, &p), requests::promises(db, &p), notes::secrets(db, &p))?;
+    let (members, promises, secrets) = tokio::try_join!(teams::members(db, &p), requests::promises(db, &p), crate::handover::secrets(db, &p))?;
     let routes = routes(db, &p, &promises).await?;
     let (name, about, head, org): (String, String, Option<i32>, String) = sqlx::query_as("SELECT p.name, p.about, p.head, o.slug FROM projects p JOIN orgs o ON o.id = p.org_id WHERE p.id = $1").bind(&p).fetch_one(db).await?;
     let open = if !who.may("requests") { vec![] } else { rows!(db, "SELECT to_jsonb(x) FROM (SELECT number id, title, need, requester, assignee, state FROM requests WHERE project_id = $1 AND state NOT IN ('accepted','declined','cancelled') ORDER BY number DESC LIMIT 40) x", &p) };

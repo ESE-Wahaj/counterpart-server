@@ -254,6 +254,7 @@ pub async fn purge(State(app): St, who: Caller, Path((p, hash)): Path<(String, S
     run!(&mut *tx, "SELECT 1 FROM projects WHERE id = $1 FOR UPDATE", &p);
     let used: Option<String> = sqlx::query_scalar("SELECT path FROM tree WHERE project_id = $1 AND hash = $2 LIMIT 1").bind(&p).bind(&h).fetch_optional(&mut *tx).await?;
     if let Some(f) = used { return fail(409, format!("{f} still has this content in the newest version. Share a version without it first.")); }
+    run!(&mut *tx, "DELETE FROM attachments WHERE project_id = $1 AND hash = $2", &p, &h);
     let freed: Option<i64> = sqlx::query_scalar("DELETE FROM blobs WHERE project_id = $1 AND hash = $2 RETURNING length(data)::bigint").bind(&p).bind(&h).fetch_optional(&mut *tx).await?;
     if freed.is_none() { return fail(404, "No such file version."); }
     run!(&mut *tx, "UPDATE projects SET bytes = bytes - $2 WHERE id = $1", &p, freed);
@@ -283,29 +284,47 @@ pub async fn finished(app: &App, who: &Caller, p: &str, message: &str) -> Result
     let mut tx = app.db.begin().await?;
     let Some((what, at)) = sqlx::query_as::<_, (String, i64)>("DELETE FROM intents WHERE project_id = $1 AND device_id = $2 RETURNING what, at").bind(p).bind(&d).fetch_optional(&mut *tx).await? else { return fail(409, "Nothing was started from here. Call start_work first.") };
     run!(&mut *tx, "UPDATE versions SET message = $5 WHERE project_id = $1 AND author = $2 AND at >= $3 AND message = $4", p, &who.user, at, &what, message);
+    run!(&mut *tx, "INSERT INTO doings (project_id, user_id, app, ended, what) VALUES ($1, $2, coalesce((SELECT name FROM tokens WHERE id = $3), ''), true, $4)", p, &who.user, who.token.as_ref().map(|t| t.id.as_str()), if message.is_empty() { &what } else { message });
     let out = rows!(&mut *tx, "SELECT jsonb_build_object('version', number, 'what', message, 'checks', checks) FROM versions WHERE project_id = $1 AND author = $2 AND at >= $3 ORDER BY number", p, &who.user, at);
     announce(&mut *tx, p, "people").await?; announce(&mut *tx, p, "code").await?;
     tx.commit().await?;
     Ok(out)
 }
+/// The words of an agent that says what it does.
+fn what_said(j: &Value) -> &str { j["what"].as_str().unwrap_or("") }
+/// A call as one fixed name, whatever its parameter is called: GET /users/{id} and get /users/:user are the same.
+fn route(r: &str) -> Option<String> {
+    let mut w = r.split_whitespace(); let (m, path) = (w.next()?.to_uppercase(), w.next()?);
+    if !m.chars().all(|c| c.is_ascii_alphabetic()) || !path.starts_with('/') || path.len() > 300 { return None; }
+    let path = path.split(['?', '#']).next()?.trim_end_matches('/');
+    Some(format!("{m} {}", if path.is_empty() { "/".into() } else { path.split('/').map(|s| if s.starts_with([':', '{', '[', '<', '$']) { "{}" } else { s }).collect::<Vec<_>>().join("/") }))
+}
 /// An agent says what it is about to change, and hears who is already there.
 pub async fn intent(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     enter(&app, &who, &p, Role::Read, who.reads()).await?;
+    if who.machine() { return fail(403, "A test computer changes nothing, so it announces no work."); }
     // An agent connected by address has no computer of its own here, so its connection stands for it.
     let by_address = who.token.as_ref().filter(|t| t.kind != "device").map(|t| format!("mcp {}", t.id));
     let d = match &by_address { Some(d) => d.as_str(), None => who.device()? };
     let (what, files) = (text(&j, "what", 300), j["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).filter(|f| shareable(f)).take(100).map(str::to_string).collect::<Vec<_>>());
+    // Calls it touches: the ones named, and the ones that live in these files. Two people can break one call from two different files.
+    let promises = if what.is_empty() { vec![] } else { crate::requests::promises(&app.db, &p).await? };
+    let mut routes: Vec<String> = j["routes"].as_array().into_iter().flatten().filter_map(|r| r.as_str()).filter_map(route).take(100).collect();
+    for n in j["promises"].as_array().into_iter().flatten().filter_map(|n| n.as_i64()) { for r in promises.iter().filter(|r| r["id"].as_i64() == Some(n)) { for c in r["contract"].as_array().into_iter().flatten() { routes.extend(route(&format!("{} {}", c["method"].as_str().unwrap_or(""), c["path"].as_str().unwrap_or("")))); } } }
+    if !files.is_empty() { routes.extend(sqlx::query_scalar::<_, String>("SELECT name FROM symbols WHERE project_id = $1 AND kind = 'route' AND path = ANY($2) LIMIT 300").bind(&p).bind(&files).fetch_all(&app.db).await?.iter().filter_map(|r| route(r))); }
+    routes.sort(); routes.dedup(); routes.truncate(300);
     if what.is_empty() { run!(&app.db, "DELETE FROM intents WHERE project_id = $1 AND device_id = $2", &p, d); announce(&app.db, &p, "people").await?; return Ok(Json(json!({ "overlaps": [] }))); }
-    run!(&app.db, "INSERT INTO intents (project_id, user_id, device_id, what, files) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (project_id, device_id) DO UPDATE SET what = excluded.what, files = excluded.files, at = now_ms()", &p, &who.user, d, what, &files);
+    run!(&app.db, "INSERT INTO intents (project_id, user_id, device_id, what, files, routes) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (project_id, device_id) DO UPDATE SET what = excluded.what, files = excluded.files, routes = excluded.routes, at = now_ms()", &p, &who.user, d, what, &files, &routes);
+    run!(&app.db, "INSERT INTO doings (project_id, user_id, app, ended, what) VALUES ($1, $2, $3, false, $4)", &p, &who.user, crate::notes::app_of(&app, &who).await?.unwrap_or_default(), what_said(&j).chars().take(300).collect::<String>());
     let links = crate::graph::file_links(&app.db, &p).await?;
     let near: Vec<String> = links.iter().filter(|(a, b)| files.contains(a) != files.contains(b)).map(|(a, b)| if files.contains(a) { b.clone() } else { a.clone() }).collect();
-    let overlaps = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.name who, i.what, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($3)) same, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($4) AND f <> ALL($3)) nearby
-        FROM (SELECT * FROM presence WHERE project_id = $1 AND seen > now_ms() - 75000 AND device_id <> $2) pr FULL JOIN (SELECT * FROM intents WHERE project_id = $1 AND at > now_ms() - 3600000 AND device_id <> $2) i ON i.device_id = pr.device_id JOIN users u ON u.id = coalesce(i.user_id, pr.user_id) WHERE NOT ($5 AND u.id = $6)) x WHERE cardinality(same) + cardinality(nearby) > 0", &p, d, &files, &near, by_address.is_some(), &who.user);
+    let overlaps = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.name who, i.what, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($3)) same, (SELECT coalesce(array_agg(DISTINCT f), '{}') FROM unnest(coalesce(i.files, '{}') || coalesce(pr.editing, '{}')) f WHERE f = ANY($4) AND f <> ALL($3)) nearby, (SELECT coalesce(array_agg(r ORDER BY r), '{}') FROM unnest(coalesce(i.routes, '{}')) r WHERE r = ANY($7)) same_calls
+        FROM (SELECT * FROM presence WHERE project_id = $1 AND seen > now_ms() - 75000 AND device_id <> $2) pr FULL JOIN (SELECT * FROM intents WHERE project_id = $1 AND at > now_ms() - 3600000 AND device_id <> $2) i ON i.device_id = pr.device_id JOIN users u ON u.id = coalesce(i.user_id, pr.user_id) WHERE NOT ($5 AND u.id = $6)) x WHERE cardinality(same) + cardinality(nearby) + cardinality(same_calls) > 0", &p, d, &files, &near, by_address.is_some(), &who.user, &routes);
     let keep = promised(&app.db, &p, &files, &near).await?;
     announce(&app.db, &p, "people").await?;
     // Work that is only on GitHub so far. The branch that Counterpart itself keeps there is not somebody's work.
     let pulls = if files.is_empty() { vec![] } else { rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.number, u.title, u.author, u.url, (SELECT array_agg(f ORDER BY f) FROM unnest(u.files) f WHERE f = ANY($2)) same FROM pulls u LEFT JOIN github g ON g.project_id = u.project_id WHERE u.project_id = $1 AND u.open AND u.files && $2 AND u.number IS DISTINCT FROM g.pull ORDER BY u.updated DESC LIMIT 10) x", &p, &files) };
-    Ok(Json(json!({ "overlaps": overlaps, "keep": keep, "pulls": pulls })))
+    Ok(Json(json!({ "overlaps": overlaps, "keep": keep, "pulls": pulls, "broken": crate::testing::near(&app, &p, what_said(&j), &files).await? })))
 }
 
 #[cfg(test)]
@@ -316,6 +335,10 @@ mod tests {
         let c: Value = serde_json::from_str(include_str!("../../shared/paths.json")).unwrap();
         for p in c["private"].as_array().unwrap() { assert!(!shareable(p.as_str().unwrap()), "{p}"); }
         for p in c["shared"].as_array().unwrap() { assert!(shareable(p.as_str().unwrap()), "{p}"); }
+    }
+    #[test]
+    fn one_call_has_one_name() {
+        assert_eq!(route("get /users/:user/"), route("GET /users/{id}?full=1")); assert_eq!(route("POST /").as_deref(), Some("POST /")); assert!(route("users").is_none() && route("GET users").is_none());
     }
     #[test]
     fn notices_real_keys_only() {

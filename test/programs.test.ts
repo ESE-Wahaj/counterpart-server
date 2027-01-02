@@ -64,5 +64,5 @@ test("one line signs in, connects the folder and its agents, asks about the comm
   await ali.browser.post(`/orgs/${w.org}/projects`, { name: "Fresh", area: "all" });
   const fresh = await setup("fresh", `${w.url}/${w.org}/fresh`); assert.equal(fresh.asked, false); assert.match(fresh.out, /your files become version 1/); assert.match(fresh.out, /Watching/);
   assert.match((await setup("one", `${w.url}/${w.org}/fresh`)).out, /This folder belongs to .*shop/);
-  for (const bad of ["shop", w.url, "ftp://x/a/b"]) assert.match((await setup("bad", bad)).out, /Give the address of your project/);
+  for (const [bad, why] of [["shop", /"shop" names no project/], [w.url, /names no project[\s\S]*counterpart connect/], ["ftp://x/a/b", /has to start with https/]] as const) { const r = await setup("bad", bad); assert.match(r.out, why); assert.equal(r.asked, false); assert.ok(!existsSync(join(r.cwd, ".counterpart")), "nothing was connected"); }
 });

@@ -16,9 +16,9 @@ test("invitations and password links lead to the shared address and carry the ce
   assert.match((await ali.browser.post(`/admin/people/${id}/reset`, { password: PASSWORD })).url, new RegExp(`^https://192\\.0\\.2\\.7:4758/reset/[\\w-]+#cert=${cert}$`));
 });
 test("the server stops when the program that started it ends", async () => {
-  const program = process.env.COUNTERPART_SERVER ?? `server/target/release/counterpart-server${process.platform === "win32" ? ".exe" : ""}`, port = 20000 + (process.pid % 20000);
-  const s = spawn(program, [], { env: { ...process.env, DATABASE_URL: w.db.url, LISTEN: `127.0.0.1:${port}`, PUBLIC_URL: `http://127.0.0.1:${port}`, STOP_WITH_PARENT: "1", DB_CONNECTIONS: "2" }, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
-  await new Promise<void>((r) => s.stdout!.on("data", (d) => String(d).includes("is ready") && r()));
+  const program = process.env.COUNTERPART_SERVER ?? `server/target/release/counterpart-server${process.platform === "win32" ? ".exe" : ""}`;
+  const s = spawn(program, [], { env: { ...process.env, DATABASE_URL: w.db.url, LISTEN: "127.0.0.1:0", PUBLIC_URL: "http://127.0.0.1", STOP_WITH_PARENT: "1", DB_CONNECTIONS: "2" }, stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+  await new Promise<void>((r, no) => { s.stdout!.on("data", (d) => String(d).includes("is ready") && r()); s.once("exit", (code) => no(new Error(`The server ended before it was ready (${code}).`))); });
   const gone = new Promise((r) => s.once("exit", r)); s.stdin!.end();
   assert.notEqual(await Promise.race([gone, new Promise((r) => setTimeout(r, 9000, "still running"))]), "still running");
 });

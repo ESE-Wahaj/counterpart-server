@@ -20,7 +20,7 @@ RESEND_KEY=re_...
 MAIL_FROM=Counterpart <hello@example.com>
 ```
 
-The invite dialog now offers to send the link.
+The invite dialog now offers to send the link. Under **People** you can send it again.
 
 ## Google, GitHub and confirmed addresses
 

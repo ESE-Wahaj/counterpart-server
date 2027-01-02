@@ -16,6 +16,7 @@ A rule decides whether a person's AI may have something built without waiting fo
 |---|---|
 | What a person reads before it runs | Only risky changes, or everything |
 | Folders it may change | For example `src/api, docs`. Work outside them is not lost: a person reads it first |
+| Which requests | For "Allow it": changes, APIs, bugs, questions, tests, or all of them. The AI says itself which kind it asks for, and other kinds wait for a person |
 | Most in one day | 1 to 500, counted over the last 24 hours for that person in this project |
 | How long | Until someone changes it, 1 day, 7 days or 30 days |
 

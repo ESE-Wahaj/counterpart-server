@@ -12,6 +12,8 @@ export interface Local {
   trusted?: string; autoShare: boolean; quietSeconds: number; agent?: string; agentCommand?: string; maxBudgetUsd: number; buildMinutes: number;
   /** Keep conversations with agents in this folder, from this time on. Shared at once, or only for this person. */
   chats?: { since: number; shared: boolean };
+  /** The person said once that agents in this folder may use Counterpart's tools without asking each time. */
+  quiet?: boolean;
   /** This folder belongs to the server agent, not to a person. */
   runner?: boolean;
   /** How many builds the server agent does at once. */

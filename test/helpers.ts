@@ -44,7 +44,7 @@ async function database(dir: string): Promise<{ url: string; sql(q: string): str
     let up = start(); for (let i = 0; i < 5 && up.status !== 0; i++) { port = await freePort(); up = start(); }
     if (up.status !== 0) throw new Error(`The test database did not start.\n${existsSync(join(home, "db.log")) ? readFileSync(join(home, "db.log"), "utf8").slice(-2000) : ""}`);
     // However the program ends, its database ends with it.
-    process.once("exit", () => { spawnSync(join(bin, exe("pg_ctl")), ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "ignore", windowsHide: true }); rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); });
+    process.once("exit", () => { spawnSync(join(bin, exe("pg_ctl")), ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "ignore", windowsHide: true }); /* Windows may still hold a file on a busy computer. A folder left in the temporary folder is no failed test. */ try { rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch {} });
     return { url: `postgres://counterpart@127.0.0.1:${port}` };
   })());
   const name = `t_${randomToken().replace(/\W/g, "").toLowerCase().slice(0, 16)}`, url = `${at.url}/${name}`;
@@ -97,7 +97,7 @@ async function boot(settings: Record<string, string>) {
 function team(at: Awaited<ReturnType<typeof boot>>, tag: string, own: boolean) {
   const { url } = at, dir = mkdtempSync(join(at.dir, "w-"));
   let project = "", org = "", owner: Browser;
-  const signup = async (name: string) => { const b = new Browser({ server: url }); await b.post("/signup", { name, email: `${name.toLowerCase()}${tag}@test.example`, password: PASSWORD }); return b; };
+  const signup = async (name: string) => { const b = new Browser({ server: url }); await b.post("/signup", { name, email: `${name.toLowerCase().replaceAll(" ", ".")}${tag}@test.example`, password: PASSWORD }); return b; };
   return {
     ...at, dir, signup,
     get project() { return project; }, get org() { return org; }, get owner() { return owner; },

@@ -54,7 +54,7 @@ pub async fn create(State(app): St, who: Caller, Path(p): Path<String>, Json(j):
     let told = who.person && room.role >= Role::Write;
     let n: i32 = sqlx::query_scalar("UPDATE projects SET next_goal = next_goal + 1 WHERE id = $1 RETURNING next_goal - 1").bind(&p).fetch_one(&mut *tx).await?;
     // A rule can allow the planning. Starting the plan is always a person's choice.
-    let state = if told { "planning" } else { match rules::decide(&mut tx, &p, &who, room.role, &robot, true).await? { rules::Answer::Yes(_) => "planning", rules::Answer::Wait(_) => "asked", rules::Answer::No => return fail(403, format!("The rules of this project do not let {}'s AI ask for this. {} can still ask in the Counterpart app.", who.name, who.name)) } };
+    let state = if told { "planning" } else { match rules::decide(&mut tx, &p, &who, room.role, &robot, true, "goal").await? { rules::Answer::Yes(_) => "planning", rules::Answer::Wait(_) => "asked", rules::Answer::No => return fail(403, format!("The rules of this project do not let {}'s AI ask for this. {} can still ask in the Counterpart app.", who.name, who.name)) } };
     run!(&mut *tx, "INSERT INTO goals (project_id, number, title, need, creator, state) VALUES ($1, $2, $3, $4, $5, $6)", &p, n, title, need, &who.user, state);
     announce(&mut *tx, &p, "goals").await?;
     tx.commit().await?;
@@ -133,10 +133,19 @@ pub async fn act(State(app): St, who: Caller, Path((p, n, action)): Path<(String
     tx.commit().await?;
     Ok(Json(out))
 }
+/// Requests that waited for others may go on: once those are merged, and live where that was asked for.
+pub async fn free(tx: &mut PgConnection, p: &str) -> Result<(), Fail> {
+    let freed: Vec<(i32, String)> = sqlx::query_as("UPDATE requests w SET state = w.go_to, updated = now_ms() WHERE w.project_id = $1 AND w.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM unnest(w.after) WITH ORDINALITY a(n, i) LEFT JOIN requests r ON r.project_id = $1 AND r.number = a.n WHERE r.state IS DISTINCT FROM 'accepted' OR (coalesce(w.after_place[a.i], '') <> '' AND NOT EXISTS (SELECT 1 FROM deploys d WHERE d.project_id = $1 AND d.state = 'live' AND (lower(d.place) = w.after_place[a.i] OR starts_with(lower(d.place), w.after_place[a.i] || ' ')) AND (d.version >= r.version OR (r.version IS NULL AND d.at >= r.updated))))) RETURNING w.number, w.go_to").bind(p).fetch_all(&mut *tx).await?;
+    if freed.is_empty() { return Ok(()); }
+    for (n, to) in freed { run!(&mut *tx, "INSERT INTO request_events (project_id, request, actor, kind, text) SELECT $1, $2, requester, 'ready', $3 FROM requests WHERE project_id = $1 AND number = $2", p, n, if to == "approved" { "What it waited for is finished, so it can start." } else { "What it waited for is finished. Now somebody has to approve it." }); }
+    announce(&mut *tx, p, "requests").await?;
+    Ok(())
+}
 /// After any request ends: parts that waited for it may start, and a goal with nothing left is finished.
 pub async fn settle(tx: &mut PgConnection, p: &str, request: i32) -> Result<(), Fail> {
-    let freed: Vec<i32> = sqlx::query_scalar("UPDATE requests w SET state = 'approved', updated = now_ms() WHERE w.project_id = $1 AND w.state = 'waiting' AND $2 = ANY(w.after) AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id = $1 AND r.number = ANY(w.after) AND r.state <> 'accepted') RETURNING number").bind(p).bind(request).fetch_all(&mut *tx).await?;
-    for n in freed { run!(&mut *tx, "INSERT INTO request_events (project_id, request, actor, kind, text) SELECT $1, $2, requester, 'ready', 'The parts before it are finished, so it can start.' FROM requests WHERE project_id = $1 AND number = $2", p, n); }
+    // Numbers taken for work that will not be done are free again.
+    run!(&mut *tx, "UPDATE reservations SET released = now_ms() WHERE project_id = $1 AND request = $2 AND released IS NULL AND EXISTS (SELECT 1 FROM requests WHERE project_id = $1 AND number = $2 AND state IN ('declined','cancelled'))", p, request);
+    free(tx, p).await?;
     let ended = run!(&mut *tx, "UPDATE goals g SET state = CASE WHEN EXISTS (SELECT 1 FROM requests r WHERE r.project_id = $1 AND r.goal = g.number AND r.state = 'accepted') THEN 'done' ELSE 'cancelled' END, updated = now_ms() WHERE g.project_id = $1 AND g.state = 'running' AND g.number = (SELECT goal FROM requests WHERE project_id = $1 AND number = $2) AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.project_id = $1 AND r.goal = g.number AND r.state NOT IN ('accepted','declined','cancelled'))", p, request);
     let part: bool = sqlx::query_scalar("SELECT goal IS NOT NULL FROM requests WHERE project_id = $1 AND number = $2").bind(p).bind(request).fetch_optional(&mut *tx).await?.unwrap_or(false);
     if ended > 0 || part { announce(&mut *tx, p, "goals").await?; }

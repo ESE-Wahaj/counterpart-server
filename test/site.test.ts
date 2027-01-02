@@ -49,3 +49,14 @@ test("someone who searches for the app finds the download, and small pictures an
   assert.equal(/apps\.microsoft\.com/.test(html), Boolean(app.installUrl));
   const key = readdirSync("app/dist").find((f) => /^[0-9a-f]{32}\.txt$/.test(f))!; assert.equal(await (await get(open, `/${key}`)).text(), key.slice(0, 32));
 });
+test("every feature page tells its story in pictures, can be read without a script, and every page leads to the Store", { skip }, async () => {
+  const hub = await (await get(open, "/features/")).text(), parts = [...new Set([...hub.matchAll(/href="(\/features\/[a-z-]+\/)"/g)].map((m) => m[1]!))]; assert.ok(parts.length >= 15);
+  for (const path of parts) { const html = await (await get(open, path)).text(), said = /class="tale-say"><ol>(.*?)<\/ol>/s.exec(html)?.[1]?.match(/<li>/g)?.length ?? 0; assert.ok(said >= 3, `${path} has a story`); assert.match(html, /How it goes/); }
+  const script = /<script type="module" src="(\/about\/assets\/alive[^"]+)"/.exec(hub)![1]!; assert.equal((await get(open, script)).status, 200);
+  for (const path of ["/", "/features/", "/compare/", "/download/", "/about/post.html"]) { const html = await (await get(open, path)).text(); assert.match(html, /https:\/\/apps\.microsoft\.com\/detail\/9nl31dr54wdt/i, `${path} leads to the Store`); }
+});
+test("the download page and the install lines give out the same files, with their fingerprints", { skip }, async () => {
+  const r = JSON.parse(readFileSync(new URL("../app/site/release.json", import.meta.url), "utf8")), page = await (await get(open, "/download/")).text(), ps = await (await get(open, "/install.ps1")).text(), sh = await (await get(open, "/install.sh")).text();
+  assert.ok(page.includes(`/releases/download/${r.windows.release}/Counterpart_x64-setup.exe"`)); for (const f of Object.keys(r.files).filter((f) => !f.endsWith(".exe"))) assert.ok(page.includes(`/releases/download/v${r.version}/${f}"`), f);
+  assert.ok(ps.includes(`/releases/download/${r.windows.release}/$file`) && ps.includes(`$version = '${r.windows.version}'`) && ps.includes(r.files["Counterpart_x64-setup.exe"])); assert.ok(sh.includes(`version='${r.version}'`) && sh.includes(r.files["Counterpart_mac-apple.dmg"])); assert.doesNotMatch(ps + sh, /__[A-Z]/);
+});

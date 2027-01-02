@@ -2,7 +2,7 @@
 
 There are two separate jobs. **Your own agent** uses Counterpart's tools while you work. **The builder** works unattended on requests that you approved.
 
-For the exact lines for each agent, see [Set up each agent](agent-setup.md). For the list of tools, see [MCP tools](mcp-tools.md).
+To connect once for all your projects, see [Connect your AI](connect.md). For the exact lines for each agent and one project, see [Set up each agent](agent-setup.md). For the list of tools, see [MCP tools](mcp-tools.md).
 
 ## What works with which agent
 

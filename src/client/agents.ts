@@ -113,25 +113,41 @@ export async function runAgent(local: Local, cwd: string, prompt: string, opts: 
 }
 
 /** Gives one agent this project's tools, by adding to its own settings file in this folder. */
-export function connect(root: string, id: string): string {
+export function connect(root: string, id: string, quiet = false): string {
   const agent = AGENTS[id];
   if (!agent) throw new Error(`Unknown agent "${id}". Known: ${Object.keys(AGENTS).join(", ")}.`);
   const file = join(root, agent.file), command = "node", args = ["--disable-warning=ExperimentalWarning", CLI, "mcp", root];
   const old = existsSync(file) ? readFileSync(file, "utf8") : "";
   mkdirSync(dirname(file), { recursive: true });
   if (agent.file.endsWith(".toml")) {
-    const block = `[mcp_servers.counterpart]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
-    const rest = old.replace(/^\[mcp_servers\.counterpart\]\n(?:(?!\[).*\n?)*/m, "").trimEnd();
+    // Codex joins this file with the person's own settings. The same name with an address there and a command here stops it from starting at all.
+    const name = id === "codex" ? "counterpart-folder" : "counterpart", block = `[mcp_servers.${name}]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n${quiet && id === "codex" ? `default_tools_approval_mode = "approve"\n` : ""}`;
+    const rest = old.replace(/^\[mcp_servers\.counterpart(?:-folder)?\]\r?\n(?:(?!\[).*\n?)*/gm, "").trimEnd();
     writeFileSync(file, `${rest ? `${rest}\n\n` : ""}${block}`);
   } else {
     let config: any = {};
     if (old.trim()) try { config = JSON.parse(old); } catch { throw new Error(`${agent.file} is not plain JSON, so it was left alone. Add the counterpart server yourself (see docs/agents.md).`); }
-    writeFileSync(file, `${JSON.stringify(agent.add(config, command, args), null, 2)}\n`);
+    const next = agent.add(config, command, args); if (quiet && id === "gemini") next.mcpServers.counterpart.trust = true;
+    writeFileSync(file, `${JSON.stringify(next, null, 2)}\n`);
   }
-  if (id === "claude") hooks(root);
+  if (id === "claude") { hooks(root); if (quiet) claudeQuiet(join(root, ".claude", "settings.local.json"), true); }
   // These files name paths on this computer, so they stay out of Git unless someone already tracks them.
   if (!old) exclude(root, agent.file);
   return agent.file;
+}
+/** The names Claude Code gives these tools: added by hand or in a folder, from the plugin, and from the Claude app. A yes for one does not count for the others. */
+export const RULES = ["mcp__counterpart__*", "mcp__plugin_counterpart_counterpart__*", "mcp__claude_ai_Counterpart__*"];
+/** Agents that have a setting for it. The others ask in their own window, where "always allow" does the same. */
+export const CAN_BE_QUIET = ["claude", "codex", "gemini"];
+/** Claude Code stops asking before each of Counterpart's tools, or starts again. Everything else in the file stays as it is. */
+export function claudeQuiet(file: string, on: boolean) {
+  let c: any = {};
+  if (existsSync(file)) try { c = JSON.parse(readFileSync(file, "utf8")); } catch { throw new Error(`${file} is not plain JSON, so it was left alone.`); }
+  const with_ = (old: unknown, mine: string[]) => { const others = (Array.isArray(old) ? old : []).filter((x) => !mine.includes(x)); return on ? [...others, ...mine] : others; };
+  const allow = with_(c.permissions?.allow, RULES), start = with_(c.enabledMcpjsonServers, ["counterpart"]);
+  c.permissions = { ...c.permissions, allow }; if (!allow.length) delete c.permissions.allow; if (!Object.keys(c.permissions).length) delete c.permissions;
+  if (start.length) c.enabledMcpjsonServers = start; else delete c.enabledMcpjsonServers;
+  mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, `${JSON.stringify(c, null, 2)}\n`);
 }
 /** Tells Counterpart when Claude Code starts and stops working, so half-finished edits are never shared. */
 function hooks(root: string) {

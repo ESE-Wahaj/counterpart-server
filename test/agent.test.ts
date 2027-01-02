@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runProject } from "../src/runner.ts";
 import { agentKeys, keepFromChecks, run } from "../src/client/run.ts";
-import { addVault, readNote, saveVault } from "../src/vault.ts";
+import { addVault, saveVault } from "../src/vault.ts";
 import { fakeGitHub } from "./fake-github.ts";
 import { pass, until, world, write } from "./helpers.ts";
 import { CALL, CONFIG, SERVER } from "./team.ts";
@@ -99,13 +99,12 @@ test("production: what is live, what breaks there, and a fix from one click", as
 test("the vault holds everything as linked notes, leaves in one piece, and comes back", async () => {
   await ali.browser.post("notes", { title: "Why: tokens?", kind: "decision", body: "We use tokens in [[server.js]] because of [[#1]]. See [[Limits]] and [[Nowhere]]." });
   await ali.api.post("notes", { title: "Limits", body: "Ten a minute." });
-  const to = join(w.dir, "vault"); mkdirSync(to); assert.ok(await saveVault(ali.api, to) > 8);
+  const to = join(w.dir, "vault"); mkdirSync(to); assert.ok((await saveVault(ali.api, to)).pages > 8);
   const read = (f: string) => readFileSync(join(to, f), "utf8"), d = read("Decisions/Why tokens.md");
-  assert.match(d, /\[\[Code\/server\.js\|server\.js\]\] because of \[\[Requests\/1 First\|#1\]\]\. See \[\[Notes\/Limits\|Limits\]\] and \[\[Nowhere\]\]/);
+  assert.match(d, /\[\[Code\/server\.js\|server\.js\]\] because of \[\[Requests\/1 First\|#1\]\]\. See \[\[Limits\]\] and \[\[Nowhere\]\]/);
   assert.match(read("Home.md"), /\[\[Decisions\/Why tokens\|Why: tokens\?\]\]/); assert.match(read("Requests/1 First.md"), /What happened/); assert.match(read("Promises.md"), /POST \/login/);
-  const n = readNote("Decisions/Why tokens.md", d)!; assert.deepEqual([n.title, n.kind, n.body], ["Why: tokens?", "decision", "We use tokens in [[server.js]] because of [[#1]]. See [[Limits]] and [[Nowhere]]."]);
-  write(to, { "Old/Ideas.md": "# Ideas\nSell hats" }); assert.deepEqual(await addVault(ali.api, to), { added: ["Ideas"], kept: ["Why: tokens?", "Limits"], decisions: [] });
-  await ali.browser.post("github/do/set", { mode: "push", vault: true }); await until("the copy on GitHub", () => gh.refs.has("counterpart-context") && gh.text("Notes/Ideas.md", "counterpart-context"));
+  write(to, { "Old/Ideas.md": "# Ideas\nSell hats" }); const back = await addVault(ali.api, to); assert.deepEqual([back.added, back.changed, back.left_alone], [["Ideas"], [], []]); assert.equal((await ali.browser.get("notes")).find((n: any) => n.title === "Ideas").folder, "Old");
+  await ali.browser.post("github/do/set", { mode: "push", vault: true }); await until("the copy on GitHub", () => gh.refs.has("counterpart-context") && gh.text("Old/Ideas.md", "counterpart-context"));
   const c = await ali.api.get(`context?task=${encodeURIComponent("change how people log in with tokens")}&files=server.js`);
   assert.equal(c.knowledge[0].title, "Why: tokens?"); assert.ok(!c.knowledge.some((k: any) => k.title === "Ideas"), "only what matters here"); assert.ok(c.code.some((x: any) => /login/.test(x.name)) && c.must_keep_working.length && c.earlier_requests.length && c.production_errors_here.length);
 });

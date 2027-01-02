@@ -130,7 +130,7 @@ impl FromRequestParts<App> for Caller {
         let bearer = p.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
         if let Some(t) = bearer {
             // One write a minute at most, so checking a token stays a read.
-            let row: Option<(String, String, Option<String>, Vec<String>, String, String, Option<i64>, bool)> = sqlx::query_as("SELECT t.id, t.kind, t.project_id, t.scopes, u.id, u.name, t.used, u.paused IS NOT NULL FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1 AND (t.expires IS NULL OR t.expires > $2)").bind(sha(t)).bind(now()).fetch_optional(&app.db).await?;
+            let row: Option<(String, String, Option<String>, Vec<String>, String, String, Option<i64>, bool)> = sqlx::query_as("SELECT t.id, t.kind, t.project_id, t.scopes, u.id, u.name, t.used, u.paused IS NOT NULL FROM tokens t JOIN users u ON u.id = t.user_id WHERE (t.hash = $1 AND (t.expires IS NULL OR t.expires > $2)) OR t.id = (SELECT w.token FROM token_twins w JOIN tokens o ON o.id = w.token WHERE w.hash = $1 AND w.expires > $2 AND (o.ends IS NULL OR o.ends > $2))").bind(sha(t)).bind(now()).fetch_optional(&app.db).await?;
             let Some((id, kind, project, scopes, user, name, used, paused)) = row else { return fail(401, "This token is wrong, expired or was removed. Sign in again: counterpart login") };
             // Not 401: the computer stays connected and goes on by itself once the account is back.
             if paused { return fail(403, "This account is paused. Ask whoever runs this server."); }
@@ -154,6 +154,10 @@ impl Caller {
     pub fn person(&self) -> Result<(), Fail> { if self.person { Ok(()) } else { fail(403, "Only a person can do this, signed in to the web app.") } }
     /// For account-wide actions a project token must never reach.
     pub fn account(&self) -> Result<(), Fail> { if self.token.as_ref().is_some_and(|t| t.kind != "cli") { fail(403, "This token only works inside its own project.") } else { Ok(()) } }
+    /// Whose private things this caller may see. A team's own agent sees none, because the whole team reads what it writes.
+    pub fn own(&self) -> &str { if self.token.as_ref().is_some_and(|t| t.kind == "crew") { "" } else { &self.user } }
+    /// A test computer: its key belongs to no person, and opens only the memory and the test results.
+    pub fn machine(&self) -> bool { self.token.as_ref().is_some_and(|t| t.kind == "machine") }
     pub fn device(&self) -> Result<&str, Fail> { match &self.token { Some(t) if t.kind == "device" => Ok(&t.id), _ => fail(403, "Only a connected computer can do this.") } }
 }
 
@@ -182,6 +186,8 @@ pub async fn enter(app: &App, who: &Caller, project: &str, need: Role, scope: &s
     });
     // The same answer for "missing" and "not yours", so project ids cannot be probed.
     let (Some((org, _, _, paused, notes_only)), Some(role)) = (row, role) else { return fail(404, "No such project, or you do not have access to it.") };
+    // A test computer only reads, apart from the two things it is there to write.
+    let role = if who.machine() && ["notes", "tests"].contains(&scope) { Role::Write } else { role };
     if role < need { return fail(403, "Your role in this project does not allow this."); }
     let room = Room { org, role, paused, notes_only };
     if scope == "code:write" || scope == "link" { room.builds()?; }

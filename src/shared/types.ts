@@ -28,6 +28,8 @@ export type RequestState =
 export interface BuildRequest {
   id: number; title: string; need: string; contract: ContractCase[];
   requester: string; assignee: string | null; state: RequestState; attempt?: string;
+  /** A person does it, or did it, without a build. */
+  byHand?: boolean;
   /** Earlier requests whose promises this one replaces. */
   replaces: number[];
   /** Built by the server agent, so no second computer checks it. */

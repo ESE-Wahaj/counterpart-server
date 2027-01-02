@@ -50,7 +50,7 @@ test("closed servers need an invite; invites run out, and can be for one address
   await assert.rejects(eve.post("/signup", { name: "Eve", email: "eve@test.example", password: PASSWORD, invite: code }), /need an invite/);
   await bo.post("/signup", { name: "Bo", email: "bo@test.example", password: PASSWORD, invite: code });
   assert.equal((await bo.post(`/invites/${code}`)).org, slug);
-  await assert.rejects(bo.post(`/invites/${code}`), /already used/);
+  assert.equal((await bo.post(`/invites/${code}`)).already, true, "opening the email again leads there"); const cy = new Browser({ server: w.url }); await assert.rejects(cy.post("/signup", { name: "Cy", email: "bo@test.example", password: PASSWORD, invite: code }), /need an invite/);
   await assert.rejects(ann.raw("PUT", `/orgs/${slug}/members/${(await ann.get("/me")).id}`, { role: "member" }), /someone else an owner/);
 });
 test("one project can never see another, and a token stays in its own project", async (c) => {
@@ -189,7 +189,8 @@ test("a secret opens only on computers it was given to, and changing it withdraw
   await grantSecret(web.api, web.local, "STRIPE_KEY", "App");
   assert.deepEqual(await mySecrets(app.api, app.local), { STRIPE_KEY: "sk-first-value" });
   assert.equal(w.db.sql("SELECT count(*) FROM sealed WHERE value LIKE '%first-value%'"), "0");
-  await setSecret(web.api, web.local, "STRIPE_KEY", "sk-second");
+  assert.deepEqual(await setSecret(web.api, web.local, "STRIPE_KEY", "sk-new-value"), ["App"]); assert.deepEqual(await mySecrets(app.api, app.local), { STRIPE_KEY: "sk-new-value" }, "a new value reaches whoever had the old one");
+  await setSecret(web.api, web.local, "STRIPE_KEY", "sk-second", { onlyMe: true });
   assert.deepEqual(await mySecrets(app.api, app.local), {});
   assert.equal((await app.api.get("secrets"))[0].access.find((a: any) => a.member === app.id).granted, false);
 });

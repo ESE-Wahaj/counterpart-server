@@ -21,6 +21,7 @@ async fn on(app: &App, p: &str) -> Result<(), Fail> {
 /// Adds what is new. The computer has already taken out keys and passwords; the server looks for keys once more.
 pub async fn add(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
     enter(&app, &who, &p, Role::Read, "notes").await?.open()?;
+    if who.machine() { return fail(403, "A test computer writes only notes and test results."); }
     app.limit(format!("chat {} {p}", who.user), 240.0, 240.0)?;
     on(&app, &p).await?;
     let (source, agent) = (text(&j, "source", 120), text(&j, "agent", 60));
@@ -72,7 +73,7 @@ pub async fn list(State(app): St, who: Caller, Path(p): Path<String>, Query(q): 
         FROM chats c JOIN users u ON u.id = c.user_id WHERE {MINE} AND ($3::text IS NULL OR c.user_id = $3) AND ($4::text IS NULL OR c.agent = $4) AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND l.file = $5))
         AND ($6::text IS NULL OR c.title ILIKE '%' || replace(replace(replace($6, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' OR EXISTS (SELECT 1 FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND l.words @@ plainto_tsquery('simple', $6)))
         AND ($7::int IS NULL OR $7 IN ({LED})) AND ($8::bigint IS NULL OR c.updated < $8) ORDER BY c.updated DESC LIMIT 50) x"),
-        &p, &who.user, get("person"), get("agent"), get("file"), get("q"), version, get("before").and_then(|v| v.parse::<i64>().ok()));
+        &p, who.own(), get("person"), get("agent"), get("file"), get("q"), version, get("before").and_then(|v| v.parse::<i64>().ok()));
     let about = one!(&app.db, &format!("SELECT jsonb_build_object('on', (SELECT chats FROM projects WHERE id = $1), 'days', (SELECT chat_days FROM projects WHERE id = $1), 'agents', coalesce(jsonb_agg(DISTINCT c.agent), '[]'), 'people', coalesce(jsonb_agg(DISTINCT jsonb_build_object('id', u.id, 'name', u.name)), '[]')) FROM chats c JOIN users u ON u.id = c.user_id WHERE {MINE}"), &p, &who.user);
     Ok(Json(json!({ "chats": v, "about": about })))
 }
@@ -84,7 +85,7 @@ pub async fn show(State(app): St, who: Caller, Path((p, n)): Path<(String, i32)>
         coalesce((SELECT jsonb_agg(f ORDER BY f) FROM (SELECT DISTINCT file f FROM chat_lines l WHERE l.project_id = $1 AND l.chat = c.number AND file IS NOT NULL LIMIT 200) s), '[]') files,
         coalesce((SELECT jsonb_agg(jsonb_build_object('number', r.number, 'title', r.title, 'state', r.state) ORDER BY r.number) FROM requests r WHERE r.project_id = $1 AND r.number IN (SELECT (m[1])::int FROM chat_lines l, regexp_matches(l.text, '#([0-9]{{1,7}})\\M', 'g') m WHERE l.project_id = $1 AND l.chat = c.number)), '[]') requests,
         coalesce((SELECT jsonb_agg(jsonb_build_object('n', l.n, 'who', l.who, 'at', l.at, 'text', l.text, 'file', l.file) ORDER BY l.n) FROM (SELECT * FROM chat_lines WHERE project_id = $1 AND chat = c.number AND n >= $4 ORDER BY n LIMIT 400) l), '[]') said
-        FROM chats c JOIN users u ON u.id = c.user_id WHERE {MINE} AND c.number = $3) x"), &p, &who.user, n, from);
+        FROM chats c JOIN users u ON u.id = c.user_id WHERE {MINE} AND c.number = $3) x"), &p, who.own(), n, from);
     // The same answer for "missing" and "not shared", so nobody learns that a private conversation exists.
     match v { Some(v) => Ok(Json(v)), None => fail(404, "No such conversation, or it is not shared.") }
 }

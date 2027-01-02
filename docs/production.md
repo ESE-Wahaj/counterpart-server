@@ -12,8 +12,10 @@ See which version is live and which errors the running app has. One click sends 
 curl -X POST https://your-server/api/projects/PROJECT_ID/deploys \
   -H "Authorization: Bearer $COUNTERPART_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"commit":"3f2a91c","place":"production"}'
+  -d '{"commit":"3f2a91c","place":"production","url":"https://shop.example.com"}'
 ```
+
+Report staging the same way, with `"place":"staging"`. [Test computers](testing.md) then know where to test and which version, can start [after each release](testing.md#plan-runs), and this page shows whether the version that is live was tested.
 
 **3. When the app catches an error, send it:**
 
@@ -43,6 +45,12 @@ The **Production** page shows both lines with your address and project already f
 
 Deployments made through GitHub appear by themselves when [GitHub](github.md) is connected.
 
+## Hours without releases
+
+Under **Settings**, **Hours without releases**, an admin names a place, hours and days, for example production from 19:00 to 23:00 every day, because restaurants are full.
+
+In those hours every agent hears it in `get_context` and `production_status`, and none can order the server agent to release there. Counterpart does not hold your own build system back. A build can ask before it releases: `GET /production` lists what is `frozen` now.
+
 ## Errors
 
 - The same error is counted once, also when numbers, ids or times in it differ.
@@ -50,4 +58,4 @@ Deployments made through GitHub appear by themselves when [GitHub](github.md) is
 - **Fix it** asks the server agent to find the cause, correct it, and add a test. It needs the [server agent](server.md).
 - **Close** removes it from the list. It comes back if it happens again.
 
-This is not a full monitoring system. It keeps no logs and no charts, and sends no alerts. Keep Sentry or a similar tool if you have one.
+This is not a full monitoring system. It keeps no logs and no charts. It can [tell the team](testing.md#hear-about-it) when many errors come at once, and no more than that. Keep Sentry or a similar tool if you have one.

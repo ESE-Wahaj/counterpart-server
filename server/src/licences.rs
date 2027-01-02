@@ -15,6 +15,8 @@ pub const UP_TO: i32 = 10;
 fn card() -> bool { crate::pay::on() }
 #[cfg(not(feature = "sell"))]
 fn card() -> bool { false }
+/// A buyer gets the whole price back when they ask within this many days, for any reason.
+pub const MONEY_BACK: i64 = 14;
 /// After its last day a licence still counts for this long, so nobody is caught out by a weekend.
 pub const GRACE: i64 = 30 * 86_400_000;
 /// The public half of the key that signs licences. The other half is with the people who sell them.
@@ -50,8 +52,8 @@ pub async fn room(tx: &mut sqlx::PgConnection, org: &str) -> Result<(), Fail> {
     fail(402, format!("This team has {seats} places and all of them are taken. Its owner can add a licence under Licence, then this link works."))
 }
 
-/// People who may still come: every open invitation, and for a link that many may use, as often as it may be used.
-pub async fn invited(db: &sqlx::PgPool, org: &str) -> Result<i64, Fail> { Ok(sqlx::query_scalar("SELECT coalesce(sum(uses), 0)::bigint FROM invites WHERE org_id = $1 AND expires > now_ms() AND uses > 0 AND (email IS NULL OR NOT EXISTS (SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND NOT m.visitor AND lower(u.email) = lower(invites.email)))").bind(org).fetch_one(db).await?) }
+/// People who may still come: everybody with an invitation of their own, once, and for a link that many may use, as often as it may be used.
+pub async fn invited(db: &sqlx::PgPool, org: &str) -> Result<i64, Fail> { Ok(sqlx::query_scalar("SELECT (coalesce(sum(uses) FILTER (WHERE email IS NULL), 0) + count(DISTINCT mailbox(email)))::bigint FROM invites WHERE org_id = $1 AND invite_state(invites) = 'open' AND (email IS NULL OR NOT EXISTS (SELECT 1 FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND NOT m.visitor AND mailbox(u.email) = mailbox(invites.email)))").bind(org).fetch_one(db).await?) }
 /// How many places a team has, and how many are taken.
 pub async fn places(db: &sqlx::PgPool, org: &str) -> Result<(i64, i64), Fail> { Ok((sqlx::query_scalar(SEATS).bind(org).bind(FREE).bind(GRACE).fetch_one(db).await?, sqlx::query_scalar(TAKEN).bind(org).fetch_one(db).await?)) }
 /// What a team has, for the people in it.
@@ -59,9 +61,9 @@ pub async fn show(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
     let (org, role) = org_role(&app, &who, &s, false).await?;
     let (seats, taken) = places(&app.db, &org).await?;
     let list = crate::rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT id, holder, seats, issued, expires, ended, CASE WHEN $2 THEN key END key FROM licences WHERE org_id = $1 ORDER BY issued DESC) x", &org, role == "owner");
-    let order = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT number, seats, at, state, price::float8 price, paid FROM licence_orders WHERE org_id = $1 ORDER BY at DESC LIMIT 1) x", &org);
+    let order = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT number, seats, at, state, price::float8 price, paid, refund_asked \"refundAsked\", CASE WHEN state = 'done' AND price > 0 THEN paid + $2 * 86400000 END \"refundUntil\" FROM licence_orders WHERE org_id = $1 ORDER BY at DESC LIMIT 1) x", &org, MONEY_BACK);
     let pay: String = sqlx::query_scalar("SELECT pay FROM server_settings WHERE id = 1").fetch_one(&app.db).await?;
-    Ok(Json(json!({ "free": FREE, "seats": seats, "taken": taken, "invited": invited(&app.db, &org).await?, "price": PRICE, "upTo": UP_TO, "card": app.set.sells && card(), "licences": list, "order": order, "sells": app.set.sells, "pay": pay, "owner": role == "owner" })))
+    Ok(Json(json!({ "free": FREE, "seats": seats, "taken": taken, "invited": invited(&app.db, &org).await?, "price": PRICE, "upTo": UP_TO, "moneyBack": MONEY_BACK, "card": app.set.sells && card(), "licences": list, "order": order, "sells": app.set.sells, "pay": pay, "owner": role == "owner" })))
 }
 /// An owner adds a key they were given.
 pub async fn add(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Json<Value>) -> Out {
@@ -114,6 +116,42 @@ pub async fn cancel(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
     if run!(&app.db, "UPDATE licence_orders SET state = 'cancelled' WHERE org_id = $1 AND state = 'open'", &org) == 0 { return fail(409, "There is no open order."); }
     audit(&app.db, &org, None, &who.user, "licence.cancelled", "").await?;
     announce(&app.db, "server", "licences").await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// The buyer wants the money back. Within the first days no reason is needed. A person sends it back, and only then the licence ends.
+pub async fn refund(State(app): St, who: Caller, Path(s): Path<String>, Json(j): Json<Value>) -> Out {
+    who.person()?;
+    let (org, role) = org_role(&app, &who, &s, true).await?;
+    if role != "owner" { return fail(403, "Only an owner can ask for the money back."); }
+    app.limit(format!("licence {}", who.user), 10.0, 4.0)?;
+    let why = text(&j, "why", 500);
+    let mut tx = app.db.begin().await?;
+    let row: Option<(String, i64, f64, Option<i64>, Option<i64>, Option<String>, String)> = sqlx::query_as("SELECT r.id, r.number, r.price::float8, r.paid, r.refund_asked, r.payment, u.email FROM licence_orders r JOIN users u ON u.id = r.user_id WHERE r.org_id = $1 AND r.state = 'done' AND r.price > 0 ORDER BY r.at DESC LIMIT 1 FOR UPDATE OF r").bind(&org).fetch_optional(&mut *tx).await?;
+    let Some((id, number, price, paid, asked, payment, buyer)) = row else { return fail(409, "There is no paid order to give money back for.") };
+    if asked.is_some() { return fail(409, "You already asked. We answer by email."); }
+    if paid.unwrap_or(0) + MONEY_BACK * 86_400_000 < now() { return fail(409, format!("The {MONEY_BACK} days are over. If the licence does not work, write to us and name order {number}.")); }
+    run!(&mut *tx, "UPDATE licence_orders SET refund_asked = now_ms(), refund_why = $2 WHERE id = $1", &id, &why);
+    audit(&mut *tx, &org, None, &who.user, "licence.refund", &number.to_string()).await?;
+    announce(&mut *tx, "server", "licences").await?;
+    tx.commit().await?;
+    mail::send(&app, mail::Letter { to: buyer, subject: format!("We send the money for order {number} back"), title: "You get your money back".into(), lines: vec![format!("You asked for the money for order {number} back. A person sends all of it back the way it came, usually within two working days. Your bank may need some days more to show it."), "Until then the licence keeps working. When the money is on its way, the licence ends, and everybody in your team stays in.".into(), "If you changed your mind, take the request back on the page below.".into()], button: Some(("Open the licence page".into(), format!("{}/org/{s}/licence", app.set.public_url))), small: "You got this email because you bought a licence for this team.".into() });
+    if let Some(to) = mail::orders() {
+        let how = match &payment { Some(p) => format!("It was paid by card, as payment {p}. Send it back in Polar's dashboard, under Sales. The licence then ends here by itself."), None => "It was not paid by card. Send the money back the way it came, then press \"Money sent back\" at the order.".into() };
+        mail::send(&app, mail::Letter { to, subject: format!("Order {number}: the buyer wants the money back"), title: format!("Send ${price:.2} back"), lines: vec![format!("The team {s} asked within {MONEY_BACK} days, so they get all of it. They were told to expect it within two working days."), how, if why.is_empty() { "They gave no reason.".into() } else { format!("Their reason: {why}") }], button: Some(("Open the licences".into(), format!("{}/control/licences", app.set.public_url))), small: "Sent to whoever runs this server.".into() });
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+/// The buyer keeps the licence after all.
+pub async fn keep(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
+    who.person()?;
+    let (org, role) = org_role(&app, &who, &s, true).await?;
+    if role != "owner" { return fail(403, "Only an owner can do this."); }
+    let number: Option<i64> = sqlx::query_scalar("UPDATE licence_orders SET refund_asked = NULL, refund_why = '' WHERE org_id = $1 AND state = 'done' AND refund_asked IS NOT NULL RETURNING number").bind(&org).fetch_optional(&app.db).await?;
+    let Some(number) = number else { return fail(409, "There is no open request. The money may already be on its way.") };
+    audit(&app.db, &org, None, &who.user, "licence.kept", &number.to_string()).await?;
+    announce(&app.db, "server", "licences").await?;
+    if let Some(to) = mail::orders() { mail::send(&app, mail::Letter { to, subject: format!("Order {number}: do not send the money back"), title: "The buyer keeps the licence".into(), lines: vec![format!("The team {s} took the request back. Nothing is left to do.")], button: None, small: "Sent to whoever runs this server.".into() }); }
     Ok(Json(json!({ "ok": true })))
 }
 

@@ -6,7 +6,8 @@ on:
 permissions: { contents: read, id-token: write, attestations: write }
 jobs:
   sign:
-    if: startsWith(github.event.release.tag_name, 'v')
+    # Some releases hold only the source, and then there is nothing to sign.
+    if: startsWith(github.event.release.tag_name, 'v') && contains(join(github.event.release.assets.*.name, ' '), 'Counterpart_')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ github.event.release.tag_name }}" }

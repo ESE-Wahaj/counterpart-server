@@ -13,9 +13,16 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 | Stored size of one project | 2,048 MB, unless the admin sets another number |
 | Example calls in one request | 30 |
 | Parts in one goal | 12 |
+| Tasks of your own agents at the same time | 3 in one project |
 | Rounds the AI gets to correct a build | 3 |
 | Text of a request | 12,000 characters |
 | One note | 200,000 bytes |
+| Problems in one test run | 300 |
+| A picture or log of a test problem | 2 MB, 20 for each run |
+| Test scripts sent to test computers | 300 files, 5 MB |
+| Notes brought in at once | 5,000 |
+| One picture or file of a vault | 20 MB |
+| One [sheet](sheets.md#limits) | 5,000 rows, 40 columns |
 | A folder's backups for `undo` | The last 30 |
 
 ## Times
@@ -30,9 +37,12 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 | An invitation | 7 days |
 | Access for an agent by address | 1 hour, renewed while used |
 | The log of tool calls | 7 days |
+| Pictures and logs of test problems | 30 days |
 
 ## What it does not do
 
+- The search by meaning knows common words of software and shops in English. For other languages and rare words it relies on the letters, so use the words of the note.
+- Lists inside Obsidian's own plugins, such as Dataview, are shown as text in Counterpart.
 - Example calls test HTTP only. Other work relies on the project's own checks.
 - Each active promise starts the app once per share. Twenty of them make sharing noticeably slower.
 - Routes written in unusual ways appear on the map only after a promise has proven them.

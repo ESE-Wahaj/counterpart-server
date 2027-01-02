@@ -1,5 +1,5 @@
 //! The server agent, and what is running in production: which version is live, and what goes wrong there.
-use crate::{base::*, code, one, requests, rows, run};
+use crate::{base::*, code, one, outside, requests, rows, run};
 use axum::{Json, extract::{Path, State}};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -82,7 +82,14 @@ pub async fn deployed(db: &sqlx::PgPool, p: &str, d: Deploy<'_>) -> Result<(), F
     let version = match d.version { None => version_of(db, p, d.sha).await?, v => v };
     let url = if d.url.starts_with("https://") || d.url.starts_with("http://") { d.url } else { "" };
     let n = run!(db, "INSERT INTO deploys (project_id, place, sha, version, state, url, outside) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (project_id, outside) DO UPDATE SET state = excluded.state, url = excluded.url, version = coalesce(excluded.version, deploys.version), at = now_ms() WHERE deploys.state <> excluded.state", p, d.place, d.sha, version, d.state, url, d.outside);
-    if n > 0 { announce(db, p, "production").await?; }
+    if n > 0 {
+        announce(db, p, "production").await?;
+        if d.state == "live" {
+            // Requests that waited for this version to be live there, and test runs that start after a release.
+            let mut tx = db.begin().await?; crate::goals::free(&mut tx, p).await?; tx.commit().await?;
+            crate::lab::went_live(db, p, d.place).await?;
+        }
+    }
     Ok(())
 }
 pub async fn report_deploy(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
@@ -126,13 +133,16 @@ pub async fn report_error(State(app): St, who: Caller, Path(p): Path<String>, Js
     let at: Vec<String> = at.into_iter().map(|(f, l)| format!("{f}:{l}")).collect();
     let fresh: bool = sqlx::query_scalar("INSERT INTO errors (project_id, id, message, stack, place, sha, files) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (project_id, id) DO UPDATE SET count = errors.count + 1, last = now_ms(), closed = false, message = excluded.message, stack = excluded.stack, sha = excluded.sha, files = excluded.files RETURNING count = 1").bind(&p).bind(&id).bind(&message).bind(&stack).bind(if place.is_empty() { "production" } else { &place }).bind(text(&j, "commit", 40)).bind(at).fetch_one(&app.db).await?;
     if fresh { announce(&app.db, &p, "production").await?; }
+    outside::spike(&app, &p, &message).await?;
     Ok(Json(json!({ "id": id })))
 }
 pub async fn production_of(db: &sqlx::PgPool, p: &str) -> Result<Value, Fail> {
-    let live = rows!(db, "SELECT to_jsonb(x) FROM (SELECT DISTINCT ON (d.place) d.place, d.sha, d.version, d.url, d.at, CASE WHEN d.version IS NOT NULL THEN coalesce(pr.head, 0) - d.version END behind FROM deploys d JOIN projects pr ON pr.id = d.project_id WHERE d.project_id = $1 AND d.state = 'live' ORDER BY d.place, d.id DESC) x", p);
+    let live = rows!(db, "SELECT to_jsonb(x) FROM (SELECT DISTINCT ON (d.place) d.id, d.place, d.sha, d.version, d.url, d.at, CASE WHEN d.version IS NOT NULL THEN coalesce(pr.head, 0) - d.version END behind FROM deploys d JOIN projects pr ON pr.id = d.project_id WHERE d.project_id = $1 AND d.state = 'live' ORDER BY d.place, d.id DESC) x", p);
     let deploys = rows!(db, "SELECT to_jsonb(x) FROM (SELECT d.id, d.place, d.sha, d.version, d.state, d.url, d.at, v.message FROM deploys d LEFT JOIN versions v ON v.project_id = $1 AND v.number = d.version WHERE d.project_id = $1 ORDER BY d.id DESC LIMIT 40) x", p);
     let errors = rows!(db, "SELECT to_jsonb(x) FROM (SELECT e.id, e.message, e.stack, e.place, e.sha, e.files, e.count, e.first, e.last, e.request, r.state \"requestState\" FROM errors e LEFT JOIN requests r ON r.project_id = $1 AND r.number = e.request WHERE e.project_id = $1 AND NOT e.closed ORDER BY e.last DESC LIMIT 100) x", p);
-    Ok(json!({ "live": live, "deploys": deploys, "errors": errors }))
+    let (mut live, tested) = (live, crate::lab::tested(db, p).await?);
+    for l in &mut live { let place = l["place"].as_str().unwrap_or("").to_lowercase(); if let Some(t) = tested.iter().find(|(k, _)| place == **k || place.starts_with(&format!("{k} "))) { l["tested"] = t.1.clone(); l["tested"]["target"] = json!(t.0); l["tested"]["this_version"] = json!(t.1["deploy"].is_i64() && t.1["deploy"] == l["id"]); } }
+    Ok(json!({ "live": live, "deploys": deploys, "errors": errors, "frozen": crate::timing::frozen(db, p).await? }))
 }
 pub async fn production(State(app): St, who: Caller, Path(p): Path<String>) -> Out { enter(&app, &who, &p, Role::Read, "production").await?; Ok(Json(production_of(&app.db, &p).await?)) }
 

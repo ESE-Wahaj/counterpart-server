@@ -13,7 +13,7 @@ import { loadLocal, trustedConfig, Untrusted } from "./config.ts";
 import { checkBeforeSharing } from "./check.ts";
 import { run, tail } from "./run.ts";
 import { Chats } from "./chats.ts";
-import { mySecrets } from "./secrets.ts";
+import { mySecrets, reachNewComputers } from "./secrets.ts";
 import { Workspace } from "./workspace.ts";
 
 /** Agents mark when they start and stop working, so sharing waits for a finished piece of work. */
@@ -56,6 +56,9 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
     collecting = true;
     chats.collect(local.chats.since, local.chats.shared).catch((e) => { if (!(e instanceof ApiError && e.status === 0)) report(`Conversations are not kept: ${(e as Error).message}`); }).finally(() => { collecting = false; lastCollect = Date.now(); });
   };
+  // A teammate's new computer gets the secrets its owner may have on all of them.
+  let reached = 0;
+  const reach = () => { if (local.runner || Date.now() - reached < 60_000) return; reached = Date.now(); reachNewComputers(api, local).then((n) => { if (n) log(`Shared your secrets with ${n} new ${n === 1 ? "computer" : "computers"} of your teammates`); }, () => {}); };
   const working = new Map<number | string, Promise<void>>();
   const skipped = new Map<number, string>();
   const report = (s: string) => { status = s; const first = s.split("\n")[0]!; if (first !== said) { said = first; log(first); } };
@@ -122,7 +125,7 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
       if (r.state === "question" && r.requester === local.user) once(-r.id, String(r.updatedAt), `Needs you: there is a question about #${r.id} (${r.title}). Answer it in the web app or through your AI.`);
       if (r.state === "pending" && (r.assignee === local.user || (!r.assignee && r.requester !== local.user))) once(-r.id, String(r.updatedAt), `Needs you: #${r.id} (${r.title}) ${/\nAnswer: /.test(r.need) ? `got an answer to its AI's question, and waits for approval again: ${r.need.split("\nAnswer: ").at(-1)!.slice(0, 160)}` : "waits for approval"}. Run: counterpart open`);
     }
-    const ready = all.filter((r) => !working.has(r.id) && skipped.get(r.id) !== `${r.updatedAt}:${local.trusted}` && ((r.state === "approved" && r.assignee === local.user) || (r.state === "delivered" && r.requester === local.user)));
+    const ready = all.filter((r) => !working.has(r.id) && skipped.get(r.id) !== `${r.updatedAt}:${local.trusted}` && ((r.state === "approved" && !r.byHand && r.assignee === local.user) || (r.state === "delivered" && r.requester === local.user)));
     /** Work that runs beside this loop, so the folder stays in sync meanwhile. */
     const begin = (key: number | string, work: Promise<void>, failed: (e: unknown) => void) => { working.set(key, work.catch(failed).finally(() => { working.delete(key); checkRequests = true; })); };
     for (const next of ready.slice(0, room - working.size)) {
@@ -159,6 +162,7 @@ export async function startDaemon(root: string, log: (s: string) => void = (s) =
         if (Date.now() - lastLook > 30_000) { lastLook = Date.now(); checkRequests = wantPull = true; } // in case an announcement was missed
         if (checkRequests) await requests();
         const beat = JSON.stringify([status, editing]);
+        reach();
         if (beat !== sentBeat || Date.now() - lastBeat > 30_000) { await api.post("presence", { status, editing, agent: builderName(local) }); sentBeat = beat; lastBeat = Date.now(); }
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) { log("This computer was disconnected from the project. To connect it again: counterpart link"); stop.abort(); break; }
