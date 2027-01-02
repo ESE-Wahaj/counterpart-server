@@ -33,7 +33,8 @@ curl -H "Authorization: Bearer cpa_..." https://your-server/api/projects/<id>/br
 | Method | Address | Does |
 |---|---|---|
 | POST | `/orgs` | Create |
-| GET | `/orgs/{org}`, `/orgs/{org}/audit` | People and invites, log |
+| GET | `/orgs/{org}`, `/orgs/{org}/audit`, `/orgs/{org}/audit/file` | People and invites, the last 200 lines of the log, the whole log as CSV |
+| PUT | `/orgs/{org}` with `{twoSteps}` | Ask everyone in the team for two-step sign-in. Only an owner who uses it |
 | PUT | `/orgs/{org}/members/{user}` | `{role}`, or null to remove |
 | POST | `/orgs/{org}/projects` | `{name, about, area}` |
 | POST | `/orgs/{org}/invites` | `{project, projectRole, role, uses, email, area, rule, send}`. The same email and place again renews the invitation that is there |

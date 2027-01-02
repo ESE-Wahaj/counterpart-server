@@ -112,6 +112,7 @@ pub async fn turn_off(State(app): St, who: Caller, Json(j): Json<Value>) -> Out 
     who.person()?;
     if !on(&app, &who.user).await? { return fail(409, "Two-step sign-in is off."); }
     if !proves(&app, &who.user, &text(&j, "code", 40)).await? { return fail(403, WRONG); }
+    if let Some(team) = sqlx::query_scalar::<_, String>("SELECT o.name FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $1 WHERE o.two_steps ORDER BY o.name LIMIT 1").bind(&who.user).fetch_optional(&app.db).await? { return fail(409, format!("{team} asks everyone for two-step sign-in. Leave that team first, or ask its owner.")); }
     run!(&app.db, "DELETE FROM second_steps WHERE user_id = $1", &who.user);
     news(&app, &who.user, "Two-step sign-in is off", "Your Counterpart account does not ask for a code from your phone any more.").await?;
     Ok(Json(json!({ "ok": true })))

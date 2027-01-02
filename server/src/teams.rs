@@ -72,6 +72,11 @@ pub async fn change_org(State(app): St, who: Caller, Path(s): Path<String>, Json
         run!(&mut *tx, "UPDATE orgs SET link = $2 WHERE id = $1", &id, l);
     }
     if let Some(v) = j["open"].as_bool() { run!(&mut *tx, "UPDATE orgs SET open = $2 WHERE id = $1", &id, v); }
+    if let Some(v) = j["twoSteps"].as_bool() {
+        if role != "owner" { return fail(403, "Only an owner can change this."); }
+        if v && !crate::second::on(&app, &who.user).await? { return fail(409, "Turn on two-step sign-in for yourself first, under Account. Otherwise you would lock yourself out."); }
+        if run!(&mut *tx, "UPDATE orgs SET two_steps = $2 WHERE id = $1 AND two_steps <> $2", &id, v) > 0 { audit(&mut *tx, &id, None, &who.user, if v { "two-steps.on" } else { "two-steps.off" }, "").await?; }
+    }
     if let Some(v) = j["support"].as_bool() {
         if role != "owner" { return fail(403, "Only an owner can let the server's admin in."); }
         run!(&mut *tx, "UPDATE orgs SET support_until = $2 WHERE id = $1", &id, if v { Some(now() + 86_400_000) } else { None });
@@ -98,18 +103,19 @@ pub async fn change_org(State(app): St, who: Caller, Path(s): Path<String>, Json
 pub async fn org(State(app): St, who: Caller, Path(s): Path<String>) -> Out {
     let (id, role) = org_role(&app, &who, &s, false).await?;
     let admin = role != "member";
-    let members = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.id, u.name, CASE WHEN $2 THEN u.email END email, m.role, m.joined, (SELECT count(*) FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE p.org_id = $1 AND pm.user_id = u.id) projects FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.joined) x", &id, admin);
+    let members = rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.id, u.name, CASE WHEN $2 THEN u.email END email, CASE WHEN $2 THEN EXISTS (SELECT 1 FROM second_steps x WHERE x.user_id = u.id AND x.since IS NOT NULL) END \"twoSteps\", m.role, m.joined, (SELECT count(*) FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE p.org_id = $1 AND pm.user_id = u.id) projects FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.joined) x", &id, admin);
     let invites = if admin { invites::waiting(&app.db, &id, None).await? } else { vec![] };
     let name: String = sqlx::query_scalar("SELECT name FROM orgs WHERE id = $1").bind(&id).fetch_one(&app.db).await?;
-    let more = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT slug, about, link, open, person IS NOT NULL person, CASE WHEN support_until > now_ms() THEN support_until END support FROM orgs WHERE id = $1) x", &id).unwrap_or_default();
-    Ok(Json(json!({ "id": id, "slug": more["slug"], "about": more["about"], "link": more["link"], "open": more["open"], "own": more["person"], "support": more["support"], "name": name, "role": role, "members": members, "invites": invites })))
+    let more = one!(&app.db, "SELECT to_jsonb(x) FROM (SELECT slug, about, link, open, two_steps, person IS NOT NULL person, CASE WHEN support_until > now_ms() THEN support_until END support FROM orgs WHERE id = $1) x", &id).unwrap_or_default();
+    Ok(Json(json!({ "id": id, "slug": more["slug"], "about": more["about"], "link": more["link"], "open": more["open"], "own": more["person"], "twoSteps": more["two_steps"], "support": more["support"], "name": name, "role": role, "members": members, "invites": invites })))
 }
 pub async fn set_org_member(State(app): St, who: Caller, Path((s, user)): Path<(String, String)>, Json(j): Json<Value>) -> Out {
     who.person()?;
-    let (id, mine) = org_role(&app, &who, &s, false).await?;
+    let (id, mine, held) = org_place(&app, &who, &s).await?;
     let role = j["role"].as_str(); // null removes
     if role.is_some_and(|r| !["owner", "admin", "member"].contains(&r)) { return fail(400, "Pick owner, admin or member."); }
     let leaving = role.is_none() && user == who.user;
+    if held && !leaving { return fail(403, HELD); }
     let mut tx = app.db.begin().await?;
     // Locking the team keeps two owners from removing each other at the same moment.
     run!(&mut *tx, "SELECT 1 FROM orgs WHERE id = $1 FOR UPDATE", &id);
@@ -157,6 +163,21 @@ pub async fn org_audit(State(app): St, who: Caller, Path(s): Path<String>) -> Ou
     let (id, _) = org_role(&app, &who, &s, true).await?;
     Ok(Json(json!(rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT a.id, a.at, a.action, a.detail, coalesce(u.name, 'someone') actor, p.name project, t.name target FROM audit a LEFT JOIN users u ON u.id = a.actor LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN users t ON t.id = split_part(a.detail, ' ', 1) WHERE a.org_id = $1 ORDER BY a.id DESC LIMIT 200) x", id))))
 }
+
+/// The whole log as a table for a spreadsheet, or for whoever checks the team. Oldest first.
+pub async fn org_audit_file(State(app): St, who: Caller, Path(s): Path<String>) -> Result<axum::response::Response, Fail> {
+    who.person()?;
+    let (id, _) = org_role(&app, &who, &s, true).await?;
+    app.limit(format!("log file {}", who.user), 6.0, 0.5)?;
+    audit(&app.db, &id, None, &who.user, "log.saved", "").await?;
+    let all: Vec<(String, String, String, String, String, String)> = sqlx::query_as("SELECT at, who, email, action, detail, project FROM (SELECT a.id, to_char(to_timestamp(a.at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') at, coalesce(u.name, 'someone') who, coalesce(u.email, '') email, a.action, CASE WHEN t.name IS NULL THEN a.detail ELSE regexp_replace(a.detail, '^\\S+', replace(t.name, '\\', '')) END detail, coalesce(p.name, '') project FROM audit a LEFT JOIN users u ON u.id = a.actor LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN users t ON t.id = split_part(a.detail, ' ', 1) WHERE a.org_id = $1 ORDER BY a.id DESC LIMIT 200000) x ORDER BY id").bind(&id).fetch_all(&app.db).await?;
+    let mut out = String::from("\u{feff}when,who,email,action,detail,project\r\n");
+    for (at, name, email, action, detail, project) in all { out.push_str(&[at, name, email, action, detail, project].map(|v| cell(&v)).join(",")); out.push_str("\r\n"); }
+    use axum::response::IntoResponse;
+    Ok(([("content-type", "text/csv; charset=utf-8".to_string()), ("content-disposition", format!("attachment; filename=\"{s}-audit-log.csv\"").replace(['\r', '\n'], "")), ("cache-control", "no-store".into())], out).into_response())
+}
+/// A spreadsheet runs a cell that starts like a formula, and names and titles are written by anybody.
+fn cell(v: &str) -> String { let v = v.replace('"', "\"\""); if v.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("\"'{v}\"") } else { format!("\"{v}\"") } }
 
 /// Who changed what in one project. Its admins see it, without being an admin of the team.
 pub async fn project_log(State(app): St, who: Caller, Path(p): Path<String>) -> Out {

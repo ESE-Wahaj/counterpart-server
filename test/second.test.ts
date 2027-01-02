@@ -57,6 +57,7 @@ test("spare codes work once, in any spelling, new ones replace them, and a code 
   const a = await enter(); await a.post("/login/second", { code: ` ${first[0].toUpperCase().replace("-", " ")} ` }); assert.equal((await a.get("/me")).name, "Ben"); assert.equal((await a.get("/me/second")).left, 9);
   await assert.rejects((await enter()).post("/login/second", { code: first[0] }), /not right/);
   const second = (await a.post("/me/second/codes", { code: first[1] })).codes; await assert.rejects((await enter()).post("/login/second", { code: first[2] }), /not right/);
+  w.db.sql("UPDATE orgs SET two_steps = true WHERE person = (SELECT id FROM users WHERE name = 'Ben')"); await assert.rejects(a.post("/me/second/off", { code: second[1] }), /asks everyone for two-step/, "not while a team asks for it"); w.db.sql("UPDATE orgs SET two_steps = false");
   await a.post("/me/second/off", { code: second[0] }); assert.equal((await (await enter()).get("/me")).name, "Ben");
 });
 test("a new password by link still asks for the phone, and a paused account stays closed", async () => {

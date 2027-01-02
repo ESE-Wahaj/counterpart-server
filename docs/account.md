@@ -125,6 +125,23 @@ Then somebody who learns your password still cannot get in without your phone.
 | You lost the phone and the codes | The admin of the server opens the control room, **People**, and picks **Turn off two-step sign-in** for you. You get an email about it, if the server sends email |
 | You have your own server | It needs `SERVER_KEY`. See [Run a server](deploy.md) |
 
+### For the whole team
+
+An owner can ask everyone for it: open the team, **Settings**, **Two-step sign-in for everyone**. You see who does not use it yet.
+
+| Who | What happens |
+|---|---|
+| Uses it already | Nothing changes |
+| Does not use it | The team stays closed for them, and for their computers and agents, until they turn it on. Nothing is deleted |
+| Joins later | The same |
+| You | You have to use it yourself first |
+
+Test computers and the team's own agents keep working, because their keys belong to no person.
+
+## Download the audit log
+
+The log of a team holds who invited, changed, removed or opened what. Admins open the team, **Audit log**, and press **Download all**. You get a CSV file for Excel or for whoever checks your team. The download is written in the log too.
+
 ## Forgotten password
 
 Press **Forgot your password?** on the sign-in page, and you get a link by email. If the server sends no email, ask the person who runs it. They make a link that works once, for one hour. A new password signs you out everywhere and disconnects every computer. See [The control room](server-admin.md).
