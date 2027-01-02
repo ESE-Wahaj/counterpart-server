@@ -162,22 +162,11 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
             if boss && n < 2 { return fail(409, "Someone has to run this server. Make another person an admin first."); }
             run!(&mut *tx, "UPDATE users SET super = false WHERE id = $1", &id);
         }
-        // Everything that says who this was goes. What they gave to a team stays with the team, without their name.
         "remove" => {
             if boss { return fail(409, "This person runs the server too. Take that away first."); }
-            let (email, auth_id): (String, Option<String>) = sqlx::query_as("SELECT email, auth_id FROM users WHERE id = $1 FOR UPDATE").bind(&id).fetch_one(&mut *tx).await?;
+            let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1").bind(&id).fetch_one(&mut *tx).await?;
             if !j["email"].as_str().is_some_and(|e| e.trim().eq_ignore_ascii_case(&email)) { return fail(400, "Type the person's email address to confirm."); }
-            let alone: Option<String> = sqlx::query_scalar("SELECT o.name FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $1 AND m.role = 'owner' WHERE o.person IS NULL AND EXISTS (SELECT 1 FROM org_members x WHERE x.org_id = o.id AND x.user_id <> $1) AND NOT EXISTS (SELECT 1 FROM org_members x WHERE x.org_id = o.id AND x.user_id <> $1 AND x.role = 'owner') LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?;
-            if let Some(team) = alone { return fail(409, format!("This person is the only owner of the team \"{team}\". It needs another owner first.")); }
-            let guests: Option<String> = sqlx::query_scalar("SELECT p.name FROM orgs o JOIN projects p ON p.org_id = o.id JOIN project_members m ON m.project_id = p.id JOIN users u ON u.id = m.user_id WHERE o.person = $1 AND u.id <> $1 AND NOT u.robot LIMIT 1").bind(&id).fetch_optional(&mut *tx).await?;
-            if let Some(project) = guests { return fail(409, format!("Others work in this person's own project \"{project}\". Move or delete it first.")); }
-            let others: Vec<String> = sqlx::query_scalar("DELETE FROM other_logins WHERE user_id = $1 RETURNING auth_id").bind(&id).fetch_all(&mut *tx).await?;
-            run!(&mut *tx, "DELETE FROM orgs o WHERE o.person = $1 OR (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = $1) AND NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id <> $1))", &id);
-            for sql in ["DELETE FROM org_members WHERE user_id = $1", "DELETE FROM project_members WHERE user_id = $1", "DELETE FROM tokens WHERE user_id = $1", "DELETE FROM reset_links WHERE user_id = $1", "DELETE FROM presence WHERE user_id = $1", "DELETE FROM chats WHERE user_id = $1", "DELETE FROM second_steps WHERE user_id = $1", "DELETE FROM licence_orders WHERE user_id = $1", cut] { sqlx::query(sql).bind(&id).execute(&mut *tx).await?; }
-            run!(&mut *tx, "DELETE FROM invites WHERE email IS NOT NULL AND mailbox(email) = mailbox($1)", &email);
-            run!(&mut *tx, "UPDATE users SET name = 'Someone who left', email = 'removed-' || id || '@removed.invalid', pass = '', auth_id = NULL, ways = NULL, paused = now_ms() WHERE id = $1", &id);
-            // Last, so nothing is lost there when something here refuses.
-            for a in auth_id.iter().chain(&others) { crate::identity::forget(&app, a).await?; }
+            for a in &crate::leaving::take(&mut tx, &id).await? { crate::identity::forget(&app, a).await?; }
         }
         _ => return fail(404, "Unknown action."),
     }

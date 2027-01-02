@@ -5,6 +5,7 @@ The newest version is at the top. The full text, the files and their checksums a
 ## Not released yet
 
 - **Two-step sign-in.** After the password, or after Google or GitHub, Counterpart asks for a code from an app on your phone. Ten spare codes help on a day without it.
+- **Your own data.** Download what the server holds about you, or delete your account, without asking anybody.
 
 ## 0.14.0 (29 December 2026)
 
