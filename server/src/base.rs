@@ -177,7 +177,7 @@ pub async fn enter(app: &App, who: &Caller, project: &str, need: Role, scope: &s
         if t.project.as_deref() != Some(project) { return fail(403, "This token does not belong to this project."); }
         if !t.scopes.iter().any(|s| s == scope) { return fail(403, format!("This token is not allowed to use \"{scope}\".")); }
     }
-    let row: Option<(String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as("SELECT p.org_id, coalesce(o.role, (SELECT 'member' FROM users WHERE id = $2 AND robot)), m.role, p.paused, p.mcp->>'mode' IS NOT DISTINCT FROM 'notes' FROM projects p LEFT JOIN org_members o ON o.org_id = p.org_id AND o.user_id = $2 LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = $2 WHERE p.id = $1").bind(project).bind(&who.user).fetch_optional(&app.db).await?;
+    let row: Option<(String, Option<String>, Option<String>, Option<String>, bool, bool)> = sqlx::query_as("SELECT p.org_id, coalesce(o.role, (SELECT 'member' FROM users WHERE id = $2 AND robot)), m.role, p.paused, p.mcp->>'mode' IS NOT DISTINCT FROM 'notes', held_out(p.org_id, $2) FROM projects p LEFT JOIN org_members o ON o.org_id = p.org_id AND o.user_id = $2 LEFT JOIN project_members m ON m.project_id = p.id AND m.user_id = $2 WHERE p.id = $1").bind(project).bind(&who.user).fetch_optional(&app.db).await?;
     let role = row.as_ref().and_then(|(_, org, own, ..)| match (org.as_deref()?, own.as_deref()) {
         ("owner" | "admin", _) | (_, Some("admin")) => Some(Role::Admin),
         (_, Some("write")) => Some(Role::Write),
@@ -185,7 +185,9 @@ pub async fn enter(app: &App, who: &Caller, project: &str, need: Role, scope: &s
         _ => None,
     });
     // The same answer for "missing" and "not yours", so project ids cannot be probed.
-    let (Some((org, _, _, paused, notes_only)), Some(role)) = (row, role) else { return fail(404, "No such project, or you do not have access to it.") };
+    let (Some((org, _, _, paused, notes_only, held)), Some(role)) = (row, role) else { return fail(404, "No such project, or you do not have access to it.") };
+    // The keys of test computers and of the team's own agents are no person's.
+    if held && !who.token.as_ref().is_some_and(|t| ["machine", "crew"].contains(&t.kind.as_str())) { return fail(403, HELD); }
     // A test computer only reads, apart from the two things it is there to write.
     let role = if who.machine() && ["notes", "tests"].contains(&scope) { Role::Write } else { role };
     if role < need { return fail(403, "Your role in this project does not allow this."); }
@@ -194,11 +196,17 @@ pub async fn enter(app: &App, who: &Caller, project: &str, need: Role, scope: &s
     if need > Role::Read { room.open()?; }
     Ok(room)
 }
+pub const HELD: &str = "This team asks everyone for two-step sign-in. Turn it on under Account in the web app, and this opens again.";
 pub async fn org_role(app: &App, who: &Caller, slug: &str, admin: bool) -> Result<(String, String), Fail> {
-    who.account()?;
-    let row: Option<(String, String)> = sqlx::query_as("SELECT o.id, m.role FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $2 WHERE o.slug = $1 OR o.id = (SELECT org_id FROM org_names WHERE slug = $1)").bind(slug).bind(&who.user).fetch_optional(&app.db).await?;
-    let Some((id, role)) = row else { return fail(404, "No such team, or you are not in it.") };
+    let (id, role, held) = org_place(app, who, slug).await?;
+    if held { return fail(403, HELD); }
     if admin && role == "member" { return fail(403, "Only an owner or admin can do this."); }
     Ok((id, role))
+}
+/// Also for someone the team keeps out until they use two steps. They can still leave it.
+pub async fn org_place(app: &App, who: &Caller, slug: &str) -> Result<(String, String, bool), Fail> {
+    who.account()?;
+    let row: Option<(String, String, bool)> = sqlx::query_as("SELECT o.id, m.role, held_out(o.id, $2) FROM orgs o JOIN org_members m ON m.org_id = o.id AND m.user_id = $2 WHERE o.slug = $1 OR o.id = (SELECT org_id FROM org_names WHERE slug = $1)").bind(slug).bind(&who.user).fetch_optional(&app.db).await?;
+    match row { Some(r) => Ok(r), None => fail(404, "No such team, or you are not in it.") }
 }
 pub type St = State<App>;

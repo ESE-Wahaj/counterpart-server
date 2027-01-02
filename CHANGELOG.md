@@ -8,6 +8,8 @@ The newest version is at the top. The full text, the files and their checksums a
 - **Your own data.** Download what the server holds about you, or delete your account, without asking anybody.
 - **Webhooks.** Your own program gets a signed message when a request, goal, decision, test run or release changes. A failed one is sent again.
 - Sharing says so when two database changes in one folder have the same number, because then the order in which they run is luck.
+- A team can ask everyone in it for two-step sign-in.
+- Admins download the whole audit log of a team as a CSV file.
 
 ## 0.14.0 (29 December 2026)
 

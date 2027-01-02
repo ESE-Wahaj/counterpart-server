@@ -19,6 +19,6 @@ export async function browser({ w = 1440, h = 900, dpr = 1, mobile = false } = {
     js: async (e) => { const r = await cmd("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? "ERR " + r.exceptionDetails.exception?.description : r.result?.value; },
     shot: async (f, o = {}) => writeFileSync(f, Buffer.from((await cmd("Page.captureScreenshot", { format: "png", ...o })).data, "base64")),
     move: (x, y) => cmd("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }), click: async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); }, type: (text) => cmd("Input.insertText", { text }),
-    end: async () => { await cmd("Browser.close").catch(() => {}); p.kill(); await new Promise((r) => setTimeout(r, 500)); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } };
+    end: async () => { await cmd("Browser.close").catch(() => {}); if (p.exitCode === null && p.signalCode === null) { const gone = new Promise((r) => p.once("exit", r)); p.kill(); await Promise.race([gone, b.sleep(5000)]); } await b.sleep(500); try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* A helper of Chrome still holds a file. The folder is a temporary one, and no reason to fail a test. */ } } };
   await b.size(w, h, dpr, mobile); return b;
 }
