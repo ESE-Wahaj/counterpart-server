@@ -66,3 +66,14 @@ test("one line signs in, connects the folder and its agents, asks about the comm
   assert.match((await setup("one", `${w.url}/${w.org}/fresh`)).out, /This folder belongs to .*shop/);
   for (const [bad, why] of [["shop", /"shop" names no project/], [w.url, /names no project[\s\S]*counterpart connect/], ["ftp://x/a/b", /has to start with https/]] as const) { const r = await setup("bad", bad); assert.match(r.out, why); assert.equal(r.asked, false); assert.ok(!existsSync(join(r.cwd, ".counterpart")), "nothing was connected"); }
 });
+test("status --json prints one parseable object with the same versions as status", async (c) => {
+  const w = await world({}), ali = await w.person("Ali", "all");
+  c.after(async () => await w.end());
+  write(ali.root, { "server.js": SERVER }); await ali.ws.publish("Start", pass);
+  const run = (...args: string[]) => spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cli, ...args], { cwd: ali.root, encoding: "utf8" });
+  const text = run("status"); assert.equal(text.status, 0, text.stderr);
+  const json = run("status", "--json"); assert.equal(json.status, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.project, "Shop"); assert.equal(parsed.version, 1); assert.equal(parsed.newestVersion, 1);
+  assert.match(text.stdout, new RegExp(`version ${parsed.version}`)); assert.ok(Array.isArray(parsed.members)); assert.ok(Array.isArray(parsed.waiting));
+});
