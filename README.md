@@ -20,7 +20,7 @@ Everyone on a team has an AI agent now. Each agent knows only its own person's f
 | Remembers | Decisions, notes, requests, and the conversations behind each version |
 | Works with | Claude Code, Codex, Grok Build, Cursor, Kimi Code, Antigravity, Devin, OpenCode, Gemini CLI, VS Code, and anything that speaks MCP |
 
-<p align="center"><a href="https://youtu.be/K3Dj5oRgpLA"><img src="docs/images/film.jpg" alt="Watch: Counterpart explained in two minutes" width="80%"></a><br><sub>Watch it on YouTube, two minutes</sub></p>
+<p align="center"><a href="https://youtu.be/_Jo_IWozWsg"><img src="docs/images/film.jpg" alt="Watch: two teammates and their agents build a feature in Counterpart" width="80%"></a><br><sub>Watch it on YouTube, two minutes</sub></p>
 
 | The whole project on one page | The project as a map: every part, its links and its history |
 |---|---|
