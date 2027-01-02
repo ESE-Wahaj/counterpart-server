@@ -1,5 +1,5 @@
 //! Accounts, sessions, and connecting a computer without typing a password into a terminal.
-use crate::{base::*, identity, mail, one, rows, run, teams};
+use crate::{base::*, identity, mail, one, rows, run, second, teams};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::{SaltString, rand_core::OsRng}};
 use axum::{Json, extract::{Path, State}, http::{HeaderMap, HeaderValue, header::{SET_COOKIE, USER_AGENT}}, response::{IntoResponse, Response}};
 use serde_json::{Value, json};
@@ -30,7 +30,17 @@ pub async fn session_cookie(app: &App, user: &str, h: &HeaderMap) -> Result<Stri
     run!(&app.db, "INSERT INTO sessions (id, hash, user_id, agent, expires) VALUES ($1, $2, $3, $4, $5)", new_id(), sha(&token), user, agent, now() + SESSION_MS);
     Ok(format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}", cookie_name(app.set.secure), SESSION_MS / 1000, if app.set.secure { "; Secure" } else { "" }))
 }
-pub async fn start_session(app: &App, user: &str, h: &HeaderMap, say: Value) -> Result<Response, Fail> {
+/// After the first step. Whoever has two-step sign-in gets no session yet, only a cookie that lets them type the code. The bool says so.
+pub async fn door(app: &App, user: &str, h: &HeaderMap) -> Result<(String, bool), Fail> {
+    if second::on(app, user).await? { Ok((second::owes(app, user).await?, true)) } else { Ok((session_cookie(app, user, h).await?, false)) }
+}
+pub async fn start_session(app: &App, user: &str, h: &HeaderMap, mut say: Value) -> Result<Response, Fail> {
+    let (c, owes) = door(app, user, h).await?; if owes { say["second"] = json!(true); }
+    let mut res = Json(say).into_response(); res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&c).unwrap());
+    Ok(res)
+}
+/// Opens a session for somebody who has shown everything they have to.
+pub async fn open(app: &App, user: &str, h: &HeaderMap, say: Value) -> Result<Response, Fail> {
     let c = session_cookie(app, user, h).await?; let mut res = Json(say).into_response();
     res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&c).unwrap());
     Ok(res)
@@ -216,5 +226,6 @@ pub async fn pass_use(State(app): St, h: HeaderMap, Json(j): Json<Value>) -> Res
     if h.get("x-counterpart").is_none() { return fail(403, "This call must come from the Counterpart app."); }
     let user: Option<(String, bool)> = sqlx::query_as("WITH used AS (DELETE FROM app_passes WHERE hash = $1 RETURNING challenge, user_id, expires) SELECT u.id, used.challenge = $2 FROM used JOIN users u ON u.id = used.user_id WHERE used.expires > now_ms() AND u.paused IS NULL").bind(sha(j["pass"].as_str().unwrap_or(""))).bind(sha(j["secret"].as_str().unwrap_or(""))).fetch_optional(&app.db).await?;
     let Some((user, true)) = user else { return fail(403, "This sign-in was already used, or took too long. Start it again in the app.") };
-    start_session(&app, &user, &h, json!({ "ok": true })).await
+    // The browser that gave the pass is signed in already, with both steps.
+    open(&app, &user, &h, json!({ "ok": true })).await
 }

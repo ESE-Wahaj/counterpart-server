@@ -74,6 +74,7 @@ Set `TLS_DIR` to a folder. The server makes a certificate there and serves HTTPS
 | Command | Does |
 |---|---|
 | `counterpart-server reset-link person@example.com` | Makes a link for a new password |
+| `counterpart-server second-step-off person@example.com` | Turns off two-step sign-in, for an admin who lost their phone and the spare codes |
 | `counterpart-server make-admin person@example.com` | Makes someone admin of the server |
 
 They need the same settings as the server, at least `DATABASE_URL` and `PUBLIC_URL`. With `counterpart server`, write `counterpart server reset-link person@example.com`.

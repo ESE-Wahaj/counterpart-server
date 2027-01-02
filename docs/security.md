@@ -7,6 +7,7 @@
 | Passwords | At least 10 characters, stored with Argon2id. Slowed down per account and per address |
 | Browser | A random cookie scripts cannot read, stored only as a fingerprint. Ends after 30 days, or at once from Account |
 | Terminal | Shows a short code that you confirm in the browser, so no password is typed in a terminal |
+| Two-step sign-in | Optional. A code from an app on your phone after the password, or after Google or GitHub. No code works twice, five wrong ones end the try, and more are slowed down. The key for it is encrypted with `SERVER_KEY`, and the ten spare codes are stored only as fingerprints |
 | Reset | A one-time link made by whoever runs the server. It ends every session and token of that person |
 
 ## Tokens
@@ -140,7 +141,6 @@ Say these openly.
 - Whoever has the server's database can read the code and notes in it, whatever the control room shows. Only secrets are locked. Run your own server if that matters.
 - Someone who was removed keeps what is already on their computer. Change the secrets they knew.
 - Email addresses are not checked, because the server sends no email. With open accounts somebody can sign up with an address that is not theirs. An invitation can be tied to an address, but on an open server that proves little, so send the link privately. Such a server never shows people the invitations for their address. With Supabase every address is confirmed first, and then it does.
-- There is no two-step sign-in yet. With Google or GitHub, theirs protects you.
 - The sign-in and sign-up pages tell a visitor that an address has an account, and which way opens it. See [Sign in and email](sign-in.md).
 - Slow-downs for wrong passwords are counted by each server copy separately.
 - No outside expert has reviewed this.

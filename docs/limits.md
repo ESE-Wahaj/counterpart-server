@@ -51,7 +51,8 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 - History from before GitHub was connected is not brought in. The files are.
 - Without Git on the computer, a folder cannot be linked.
 - The server sends email only when you [connect a mail service](sign-in.md).
-- There is no two-step sign-in. Google and GitHub need [a Supabase project](sign-in.md) on your own server.
+- Two-step sign-in works with codes from an app on your phone. Security keys and passkeys do not work yet, and a team cannot make it a must.
+- Google and GitHub need [a Supabase project](sign-in.md) on your own server.
 
 ## What is not proven yet
 

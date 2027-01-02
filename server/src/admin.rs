@@ -82,9 +82,9 @@ pub async fn overview(State(app): St, _: Boss) -> Out {
 }
 pub async fn people(State(app): St, _: Boss, Query(q): Query<HashMap<String, String>>) -> Out {
     let find = like(q.get("q"));
-    Ok(Json(json!(rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.id, u.name, u.email, u.super, u.paused, u.created, greatest((SELECT max(seen) FROM sessions WHERE user_id = u.id), (SELECT max(used) FROM tokens WHERE user_id = u.id)) seen, EXISTS (SELECT 1 FROM presence WHERE user_id = u.id AND seen > now_ms() - 75000) online,
+    Ok(Json(json!(rows!(&app.db, "SELECT to_jsonb(x) FROM (SELECT u.id, u.name, u.email, u.super, u.paused, u.created, EXISTS (SELECT 1 FROM second_steps s WHERE s.user_id = u.id AND s.since IS NOT NULL) AS \"second\", greatest((SELECT max(seen) FROM sessions WHERE user_id = u.id), (SELECT max(used) FROM tokens WHERE user_id = u.id)) seen, EXISTS (SELECT 1 FROM presence WHERE user_id = u.id AND seen > now_ms() - 75000) online,
         (SELECT count(*) FROM sessions WHERE user_id = u.id) browsers, (SELECT count(*) FROM tokens WHERE user_id = u.id) tokens, (SELECT coalesce(jsonb_agg(o.name ORDER BY o.name), '[]') FROM org_members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id) orgs, (SELECT count(*) FROM requests WHERE requester = u.id) asked, (SELECT count(*) FROM versions WHERE author = u.id) shared
-        FROM users u WHERE NOT u.robot AND (u.name ILIKE $1 OR u.email ILIKE $1) ORDER BY u.super DESC, 7 DESC NULLS LAST LIMIT 200) x", find))))
+        FROM users u WHERE NOT u.robot AND (u.name ILIKE $1 OR u.email ILIKE $1) ORDER BY u.super DESC, 8 DESC NULLS LAST LIMIT 200) x", find))))
 }
 /// People who began to sign up and never confirmed their address.
 pub async fn waiting(State(app): St, _: Boss) -> Out { Ok(Json(json!(crate::identity::unfinished(&app).await?))) }
@@ -122,7 +122,7 @@ async fn sure(app: &App, who: &Caller, j: &Value) -> Result<(), Fail> {
     if auth::knows_password(app, &who.user, j["password"].as_str().unwrap_or("")).await? { Ok(()) } else { fail(403, "That is not your password. If you sign in with Google or GitHub, first set one with \"Forgot your password?\" on the sign-in page.") }
 }
 pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Path<(String, String)>, Json(j): Json<Value>) -> Out {
-    if ["promote", "demote", "reset", "remove"].contains(&action.as_str()) { sure(&app, &who, &j).await?; }
+    if ["promote", "demote", "reset", "remove", "second"].contains(&action.as_str()) { sure(&app, &who, &j).await?; }
     let mut tx = app.db.begin().await?;
     // One admin action at a time, so two admins cannot remove each other in the same moment.
     run!(&mut *tx, "SELECT 1 FROM server_settings WHERE id = 1 FOR UPDATE");
@@ -147,6 +147,12 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
             run!(&mut *tx, "INSERT INTO reset_links VALUES ($1, $2, $3)", sha(&code), &id, now() + 3_600_000);
             out = json!({ "url": crate::teams::link_to(&app.set, &format!("/reset/{code}")) });
         }
+        // For somebody who lost their phone and the spare codes. Their password still counts.
+        "second" => {
+            if run!(&mut *tx, "DELETE FROM second_steps WHERE user_id = $1", &id) == 0 { return fail(409, "This person does not use two-step sign-in."); }
+            let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1").bind(&id).fetch_one(&mut *tx).await?;
+            crate::identity::tell(&app, &email, "Two-step sign-in is off", "Whoever runs the Counterpart server turned off two-step sign-in for your account. You can turn it on again on your account page.".into());
+        }
         "promote" => {
             if paused { return fail(409, "This account is paused."); }
             run!(&mut *tx, "UPDATE users SET super = true WHERE id = $1", &id);
@@ -167,7 +173,7 @@ pub async fn act_person(State(app): St, Boss(who): Boss, Path((id, action)): Pat
             if let Some(project) = guests { return fail(409, format!("Others work in this person's own project \"{project}\". Move or delete it first.")); }
             let others: Vec<String> = sqlx::query_scalar("DELETE FROM other_logins WHERE user_id = $1 RETURNING auth_id").bind(&id).fetch_all(&mut *tx).await?;
             run!(&mut *tx, "DELETE FROM orgs o WHERE o.person = $1 OR (EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id = $1) AND NOT EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = o.id AND m.user_id <> $1))", &id);
-            for sql in ["DELETE FROM org_members WHERE user_id = $1", "DELETE FROM project_members WHERE user_id = $1", "DELETE FROM tokens WHERE user_id = $1", "DELETE FROM reset_links WHERE user_id = $1", "DELETE FROM presence WHERE user_id = $1", "DELETE FROM chats WHERE user_id = $1", "DELETE FROM licence_orders WHERE user_id = $1", cut] { sqlx::query(sql).bind(&id).execute(&mut *tx).await?; }
+            for sql in ["DELETE FROM org_members WHERE user_id = $1", "DELETE FROM project_members WHERE user_id = $1", "DELETE FROM tokens WHERE user_id = $1", "DELETE FROM reset_links WHERE user_id = $1", "DELETE FROM presence WHERE user_id = $1", "DELETE FROM chats WHERE user_id = $1", "DELETE FROM second_steps WHERE user_id = $1", "DELETE FROM licence_orders WHERE user_id = $1", cut] { sqlx::query(sql).bind(&id).execute(&mut *tx).await?; }
             run!(&mut *tx, "DELETE FROM invites WHERE email IS NOT NULL AND mailbox(email) = mailbox($1)", &email);
             run!(&mut *tx, "UPDATE users SET name = 'Someone who left', email = 'removed-' || id || '@removed.invalid', pass = '', auth_id = NULL, ways = NULL, paused = now_ms() WHERE id = $1", &id);
             // Last, so nothing is lost there when something here refuses.
