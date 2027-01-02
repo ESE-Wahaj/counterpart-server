@@ -78,6 +78,8 @@ counterpart status
 | `That code is wrong or has expired` | Codes last 10 minutes. Run `counterpart login` again |
 | `Too many tries. Wait a minute.` | Wait a minute |
 | Forgotten password | The person who runs the server makes a link: `counterpart-server reset-link person@example.com`. With Docker: `docker compose exec server counterpart-server reset-link person@example.com` |
+| Lost phone, with two-step sign-in on | Use a spare code. Without one, an admin of the server turns it off for you in the control room, under **People**. If the admin is the one who lost it: `counterpart-server second-step-off person@example.com` |
+| `This took too long, or there were too many wrong codes` | Sign in again from the start. Check that the clock of your phone sets itself |
 | Lost laptop | **Account**, then **End** next to that computer. Then change the secrets that were on it |
 
 ## The server

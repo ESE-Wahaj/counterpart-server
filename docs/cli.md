@@ -150,6 +150,7 @@ These need the source code. A copy installed from a server can only connect to s
 | `counterpart server --port 5000` | On another port. Normally 4747 |
 | `counterpart server --open-signup` | Anyone can make an account |
 | `counterpart server reset-link person@example.com` | A link for a forgotten password |
+| `counterpart server second-step-off person@example.com` | Turns off two-step sign-in, for an admin who lost their phone and the spare codes |
 | `counterpart server make-admin person@example.com` | Makes someone admin of the server |
 
 The server agent runs from any copy:

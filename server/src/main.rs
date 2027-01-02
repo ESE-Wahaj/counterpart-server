@@ -1,6 +1,6 @@
 //! Counterpart server. Holds no state of its own beyond caches, so any number can run behind one address.
 mod admin; mod analyze;
-mod asking; mod lab; mod numbers; mod timing; mod auth; mod chats; mod code; mod base; mod brought; mod calls; mod crew; mod first; mod folder; mod handover; mod github; mod goals; mod graph; mod identity; mod invites; mod licences; mod mail; mod mcp; mod meaning; mod notes; mod oauth; mod ops; mod outside; mod recall; mod staging; mod requests; mod rules; mod sheets; mod signin; mod whole; #[cfg(feature = "sell")] mod pay; #[cfg(feature = "sell")] mod sell; mod talk; mod teams; mod testing; mod vault;
+mod asking; mod lab; mod numbers; mod timing; mod auth; mod chats; mod code; mod base; mod brought; mod calls; mod crew; mod first; mod folder; mod handover; mod github; mod goals; mod graph; mod identity; mod invites; mod licences; mod mail; mod mcp; mod meaning; mod notes; mod oauth; mod ops; mod outside; mod recall; mod staging; mod requests; mod rules; mod second; mod sheets; mod signin; mod whole; #[cfg(feature = "sell")] mod pay; #[cfg(feature = "sell")] mod sell; mod talk; mod teams; mod testing; mod vault;
 use crate::base::*;
 use axum::{Json, Router, extract::{ConnectInfo, DefaultBodyLimit, Path, State}, http::{HeaderName, HeaderValue, StatusCode, header}, response::{IntoResponse, Redirect, Response, Sse, sse::{Event, KeepAlive}}, routing::{any, delete, get, post, put}};
 use futures_util::{Stream, StreamExt};
@@ -58,7 +58,7 @@ async fn tidy(app: App) {
         if let Err(e) = whole::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
         if let Err(e) = talk::sweep(&app).await { tracing::warn!(error = %e.1, "sweep"); }
         if let Err(e) = requests::sweep(&app.db).await { tracing::warn!(error = %e.1, "sweep"); }
-        for sql in ["DELETE FROM sessions WHERE expires < now_ms()", "DELETE FROM tokens WHERE greatest(expires, refresh_until) < now_ms()", "DELETE FROM reset_links WHERE expires < now_ms()", "DELETE FROM app_passes WHERE expires < now_ms()", "DELETE FROM invites WHERE expires < now_ms() - 30 * 86400000::bigint"] { let _ = sqlx::query(sql).execute(&app.db).await; }
+        for sql in ["DELETE FROM sessions WHERE expires < now_ms()", "DELETE FROM tokens WHERE greatest(expires, refresh_until) < now_ms()", "DELETE FROM reset_links WHERE expires < now_ms()", "DELETE FROM app_passes WHERE expires < now_ms()", "DELETE FROM half_ins WHERE expires < now_ms()", "DELETE FROM invites WHERE expires < now_ms() - 30 * 86400000::bigint"] { let _ = sqlx::query(sql).execute(&app.db).await; }
     }
 }
 async fn presence(State(app): St, who: Caller, Path(p): Path<String>, Json(j): Json<Value>) -> Out {
@@ -136,10 +136,10 @@ fn router(app: App, web: PathBuf) -> Router {
     #[cfg(not(feature = "sell"))]
     let selling = Router::new();
     let api = Router::new().merge(selling)
-        .route("/about", get(about)).route("/signup", post(auth::signup)).route("/login", post(auth::login)).route("/logout", post(auth::logout)).route("/reset", post(auth::reset))
+        .route("/about", get(about)).route("/signup", post(auth::signup)).route("/login", post(auth::login)).route("/login/second", post(second::enter)).route("/logout", post(auth::logout)).route("/reset", post(auth::reset))
         .route("/auth/forgot", post(identity::forgot)).route("/auth/confirm", post(identity::confirm)).route("/auth/go/{way}", get(identity::go)).route("/auth/back", get(identity::back))
         .route("/app/pass", post(auth::pass_make)).route("/app/enter", post(auth::pass_use))
-        .route("/me", get(auth::me).patch(auth::update_me)).route("/me/news", get(talk::news).post(talk::seen)).route("/me/push", get(talk::push).post(talk::push_on)).route("/me/access", get(auth::my_access)).route("/me/invitations/{id}", post(invites::accept_mine).delete(invites::decline_mine)).route("/me/access/{kind}/{id}", delete(auth::end_access)).route("/me/connections/{id}", put(first::reach))
+        .route("/me", get(auth::me).patch(auth::update_me)).route("/me/news", get(talk::news).post(talk::seen)).route("/me/push", get(talk::push).post(talk::push_on)).route("/me/second", get(second::show).post(second::begin)).route("/me/second/on", post(second::turn_on)).route("/me/second/off", post(second::turn_off)).route("/me/second/codes", post(second::again)).route("/me/access", get(auth::my_access)).route("/me/invitations/{id}", post(invites::accept_mine).delete(invites::decline_mine)).route("/me/access/{kind}/{id}", delete(auth::end_access)).route("/me/connections/{id}", put(first::reach))
         .route("/device", post(auth::device_start)).route("/device/finish", post(auth::device_finish)).route("/device/{code}", get(auth::device_show).post(auth::device_answer))
         .route("/orgs", post(teams::create_org)).route("/orgs/{org}", get(teams::org).put(teams::change_org)).route("/orgs/{org}/licence", get(licences::show).put(licences::add).post(licences::ask).delete(licences::cancel)).route("/orgs/{org}/licence/refund", post(licences::refund).delete(licences::keep)).route("/profiles/{name}", get(teams::profile)).route("/orgs/{org}/members/{user}", put(teams::set_org_member)).route("/orgs/{org}/audit", get(teams::org_audit)).route("/orgs/{org}/projects", post(teams::create_project)).route("/orgs/{org}/invites", post(invites::create)).route("/orgs/{org}/invites/{id}", post(invites::org_renew).delete(invites::org_withdraw))
         .route("/invites/{code}", get(invites::show).post(invites::accept).delete(invites::decline))
@@ -194,6 +194,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let code = random(24);
         sqlx::query("INSERT INTO reset_links VALUES ($1, $2, $3)").bind(sha(&code)).bind(user).bind(now() + 3_600_000).execute(&db).await?;
         println!("{public_url}/reset/{code}\nWorks once, for one hour. It signs them out everywhere.");
+        return Ok(());
+    }
+    if args.get(1).map(String::as_str) == Some("second-step-off") {
+        // For an admin who lost their phone and the spare codes, when nobody else can help them in.
+        let name: Option<String> = sqlx::query_scalar("DELETE FROM second_steps s USING users u WHERE u.id = s.user_id AND lower(u.email) = lower($1) RETURNING u.name").bind(args.get(2).cloned().unwrap_or_default()).fetch_optional(&db).await?;
+        let Some(name) = name else { return Err("Nobody with that email uses two-step sign-in.".into()) };
+        sqlx::query("INSERT INTO admin_log (actor, action, detail) VALUES ('The command line', 'person.second', $1)").bind(&name).execute(&db).await?;
+        println!("Two-step sign-in is off for {name}. Their password works as before.");
         return Ok(());
     }
     if args.get(1).map(String::as_str) == Some("make-admin") {

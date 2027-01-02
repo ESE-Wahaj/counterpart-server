@@ -108,6 +108,23 @@ Open **Account** to see every browser and computer that is signed in, and press 
 | Linked folder | When you end it, or leave the project |
 | AI for many projects | The time you chose, or 30 days without use |
 
+## Two-step sign-in
+
+Then somebody who learns your password still cannot get in without your phone.
+
+1. Open **Account** and press **Turn on** under **Two-step sign-in**.
+2. Scan the picture with an app that makes codes. Google Authenticator, Microsoft Authenticator and most password managers can do it.
+3. Type the six digits that the app shows.
+4. Keep the ten spare codes somewhere that is not your phone. Each works once.
+
+| | |
+|---|---|
+| When you are asked | Each time you sign in, also with Google or GitHub, and after you set a new password |
+| When you are not asked | In the desktop app and the terminal. They let you in through a browser where you are signed in already |
+| You have no phone with you | Type a spare code instead of the six digits |
+| You lost the phone and the codes | The admin of the server opens the control room, **People**, and picks **Turn off two-step sign-in** for you. You get an email about it, if the server sends email |
+| You have your own server | It needs `SERVER_KEY`. See [Run a server](deploy.md) |
+
 ## Forgotten password
 
 Press **Forgot your password?** on the sign-in page, and you get a link by email. If the server sends no email, ask the person who runs it. They make a link that works once, for one hour. A new password signs you out everywhere and disconnects every computer. See [The control room](server-admin.md).

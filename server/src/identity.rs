@@ -88,7 +88,7 @@ pub async fn ways_for(app: &App, user: &str) -> Result<Vec<String>, Fail> {
 }
 fn called(way: &str) -> &str { match way { "google" => "Google", "github" => "GitHub", _ => "a password" } }
 /// Tells the owner that something about signing in changed. If it was somebody else, this is how they notice.
-fn tell(app: &App, to: &str, title: &str, line: String) {
+pub fn tell(app: &App, to: &str, title: &str, line: String) {
     mail::send(app, Letter { to: to.into(), subject: title.into(), title: title.into(), lines: vec![line, "If this was you, there is nothing to do.".into()], button: Some(("This was not me".into(), format!("{}/forgot", app.set.public_url))), small: "The button leads to a page where you choose a new password. That signs out everybody else.".into() });
 }
 /// Remembers a new way in. The owner hears about it, unless the account is new or the letter about a new password says it already.
@@ -235,7 +235,7 @@ fn away(to: &str, cookies: &[String]) -> Response {
     for c in cookies { if let Ok(v) = HeaderValue::from_str(c) { r.headers_mut().append(SET_COOKIE, v); } } r
 }
 fn trip(app: &App, value: &str, seconds: i32) -> String { format!("{TRIP}={value}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age={seconds}{}", if app.set.secure { "; Secure" } else { "" }) }
-fn escape(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+pub fn escape(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 /// Somebody who is signed in adds Google or GitHub to their account, also when it has another address there.
 async fn connect(app: &App, v: &Value, user: &str) -> Result<(), Fail> {
     let u = &v["user"]; let id = u["id"].as_str().unwrap_or(""); if id.is_empty() || !u["email_confirmed_at"].is_string() { return fail(403, "That account has no confirmed email address."); }
@@ -274,9 +274,9 @@ pub async fn back(State(app): St, h: HeaderMap, who: Result<Caller, Fail>, Query
             if !who.is_ok_and(|w| w.person && w.user == adds) { return fail(401, "Sign in first."); }
             connect(&app, &v, adds).await?; return Ok(None);
         }
-        let user = enter(&app, &v, next, false).await?; auth::session_cookie(&app, &user, &h).await.map(Some)
+        let user = enter(&app, &v, next, false).await?; auth::door(&app, &user, &h).await.map(Some)
     }.await;
-    match done { Ok(Some(c)) => away(next, &[c, over.clone()]), Ok(None) => away("/account?connected=1", std::slice::from_ref(&over)), Err(e) => lost(match e.0.as_u16() { 403 if e.1.contains("paused") => "paused", 403 if e.1.contains("invite") => "closed", 403 if e.1.contains("confirmed") => "email", 503 => "away", 409 => "taken", _ => "failed" }) }
+    match done { Ok(Some((c, true))) => away(&format!("/login/second?next={}", escape(next)), &[c, over.clone()]), Ok(Some((c, false))) => away(next, &[c, over.clone()]), Ok(None) => away("/account?connected=1", std::slice::from_ref(&over)), Err(e) => lost(match e.0.as_u16() { 403 if e.1.contains("paused") => "paused", 403 if e.1.contains("invite") => "closed", 403 if e.1.contains("confirmed") => "email", 503 => "away", 409 => "taken", _ => "failed" }) }
 }
 
 // ---- in the background ----

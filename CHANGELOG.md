@@ -2,6 +2,10 @@
 
 The newest version is at the top. The full text, the files and their checksums are on the [releases page](https://github.com/ESE-Wahaj/counterpart-server/releases).
 
+## Not released yet
+
+- **Two-step sign-in.** After the password, or after Google or GitHub, Counterpart asks for a code from an app on your phone. Ten spare codes help on a day without it.
+
 ## 0.14.0 (29 December 2026)
 
 - Notes work like an Obsidian vault. Bring in a folder or a zip with its folders, links, tags, properties and pictures. You see first what would change. Take everything with you the same way.
