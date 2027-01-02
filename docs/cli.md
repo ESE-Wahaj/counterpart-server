@@ -49,7 +49,7 @@ npm 12 and newer install from a web address only when you allow it. `--allow-rem
 
 | Command | Does |
 |---|---|
-| `counterpart status` | Your version, what is not shared yet, who is doing what, what waits for you |
+| `counterpart status [--json]` | Your version, what is not shared yet, who is doing what, what waits for you. With `--json`, one JSON object for scripts and status bars, with `project`, `version`, `newestVersion`, `guard`, `unshared`, `tooLarge`, `members` and `waiting` |
 | `counterpart share "What changed"` | Tests and shares your work now. `publish` is the same |
 | `counterpart pull` | Gets the newest version |
 | `counterpart pull --markers` | Also writes both versions of clashing lines into the files |
