@@ -46,7 +46,7 @@ What Counterpart does not do, and the numbers it keeps to. For limits of its pro
 - Example calls test HTTP only. Other work relies on the project's own checks.
 - Each active promise starts the app once per share. Twenty of them make sharing noticeably slower.
 - Routes written in unusual ways appear on the map only after a promise has proven them.
-- Two database migrations with the same number are not noticed.
+- Two database changes with the same number in one folder are shared, with a warning. Nothing stops them, because some projects do this on purpose.
 - Two files whose names differ only in capital letters are refused, because they break on Windows and macOS.
 - History from before GitHub was connected is not brought in. The files are.
 - Without Git on the computer, a folder cannot be linked.

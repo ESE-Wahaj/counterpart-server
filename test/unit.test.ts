@@ -10,7 +10,7 @@ import { sample } from "../src/client/standin.ts";
 import { redactor } from "../src/client/secrets.ts";
 import { mismatch } from "../src/shared/contract.ts";
 import { newKeyPair, seal, unseal } from "../src/shared/crypto.ts";
-import { findKey, isShareable, risksOf } from "../src/shared/paths.ts";
+import { findKey, isShareable, risksOf, sameNumber } from "../src/shared/paths.ts";
 
 test("private and dangerous paths never travel (same cases as the server)", () => {
   for (const p of paths.private) assert.equal(isShareable(p), false, p);
@@ -84,4 +84,11 @@ test("Grok Build, Kimi Code and Devin build unattended, get the whole task, and 
       if (agent === "devin") assert.match(args, readOnly ? /--permission-mode normal/ : /--permission-mode accept-edits/);
     }
   } finally { process.env.PATH = old; rmSync(dir, { recursive: true, force: true }); }
+});
+test("two database changes with one number are noticed, and ordinary files are not", () => {
+  const said = sameNumber(["db/0007_coupons.sql"], ["db/0007_orders.sql", "db/0007_coupons.sql", "db/0006_users.sql"]); assert.match(said!, /^db\/0007_coupons\.sql and db\/0007_orders\.sql have the same number\./);
+  for (const [a, b] of [["app/migrations/0002_a.py", "app/migrations/0002_b.py"], ["db/V2__a.sql", "db/V2__b.sql"], ["db/007_a.sql", "db/7_b.sql"]]) assert.ok(sameNumber([a!], [a!, b!]), a);
+  for (const [a, b] of [["db/0007_a.sql", "db/0008_b.sql"], ["db/0007_a.sql", "other/0007_b.sql"], ["db/0007_a.up.sql", "db/0007_a.down.sql"], ["docs/01-start.ts", "docs/01-end.ts"], ["src/a.sql", "src/b.sql"]]) assert.equal(sameNumber([a!], [a!, b!]), undefined, a);
+  assert.equal(sameNumber([], ["db/1_a.sql", "db/1_b.sql"]), undefined, "what was there before is not repeated every time");
+  assert.equal(sameNumber(["db/1_a.sql", "db/1_b.sql"], ["db/1_a.sql", "db/1_b.sql"])!.match(/same number/g)!.length, 1);
 });

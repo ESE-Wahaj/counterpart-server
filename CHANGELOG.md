@@ -7,6 +7,7 @@ The newest version is at the top. The full text, the files and their checksums a
 - **Two-step sign-in.** After the password, or after Google or GitHub, Counterpart asks for a code from an app on your phone. Ten spare codes help on a day without it.
 - **Your own data.** Download what the server holds about you, or delete your account, without asking anybody.
 - **Webhooks.** Your own program gets a signed message when a request, goal, decision, test run or release changes. A failed one is sent again.
+- Sharing says so when two database changes in one folder have the same number, because then the order in which they run is luck.
 
 ## 0.14.0 (29 December 2026)
 

@@ -469,7 +469,7 @@ async function main() {
   async function share(message: string, allowDeletes = opt["allow-deletes"]) {
     const { checkBeforeSharing } = await import("./client/check.ts"), config = trustedConfig(root, local);
     const r = await ws.publish(message, () => checkBeforeSharing(root, api, config), { allowDeletes });
-    if (r.status === "published") return console.log(`Shared as version ${r.snapshot.id}${r.snapshot.checks === "passed" ? ", checks passed" : ". No checks are set up, so nothing was tested"}.`);
+    if (r.status === "published") return console.log(`Shared as version ${r.snapshot.id}${r.snapshot.checks === "passed" ? ", checks passed" : ". No checks are set up, so nothing was tested"}.${r.notice ? `\nLook at this: ${r.notice}` : ""}`);
     if (r.status === "nothing") return console.log("Nothing new to share.");
     throw new Error(r.status === "conflict" ? `Changed here and by a teammate: ${r.detail}\nRun: counterpart pull --markers` : r.detail);
   }

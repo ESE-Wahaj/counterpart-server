@@ -30,6 +30,6 @@
     "@types/node": "^22.20.8",
     "typescript": "^7.1.2"
   },
-  "web": "3b8a1581e1800f60965eabbca739481ee4654e961418b3c56fe7805f1a99292a",
+  "web": "68afa43d058a74a00045846a2bc279cdac1035861e0e8bcc671a2188a29e140f",
   "repository": "github:ESE-Wahaj/counterpart-server"
 }

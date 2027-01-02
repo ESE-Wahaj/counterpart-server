@@ -3,7 +3,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { randomToken, sha256 } from "../shared/crypto.ts";
-import { findKey, isShareable } from "../shared/paths.ts";
+import { findKey, isShareable, sameNumber } from "../shared/paths.ts";
 import type { Manifest, Snapshot } from "../shared/types.ts";
 import { Api, ApiError } from "./api.ts";
 
@@ -26,7 +26,7 @@ interface State {
 export interface PullResult { from: number | null; to: number | null; changed: string[]; merged: string[]; conflicts: string[]; backup: string | null }
 export interface CheckOutcome { ok: boolean; checks: "passed" | "none"; detail: string; promises?: number[]; broke?: boolean }
 export type PublishResult =
-  | { status: "published"; snapshot: Snapshot }
+  | { status: "published"; snapshot: Snapshot; notice?: string }
   | { status: "nothing" }
   | { status: "conflict" | "checks-failed" | "blocked" | "busy"; detail: string };
 interface Step { path: string; expect: string | undefined; data: Buffer | null; from?: string }
@@ -362,7 +362,8 @@ export class Workspace {
           const snapshot = await this.api.post<Snapshot>("versions", { parent: state.base, changes: Object.fromEntries(changed.map((p) => [p, before[p] ?? null])), message, checks: result.checks, promises: result.promises ?? [], evidence: result.detail.slice(0, 6000), ...extra });
           const s = this.state();
           this.save({ ...s, base: snapshot.id, manifest: after, unsettled: {}, branch: s.branch ?? this.branch() });
-          return { status: "published", snapshot };
+          const notice = sameNumber(changed.filter((p) => before[p] && !state.manifest[p]), Object.keys(before));
+          return { status: "published", snapshot, ...(notice ? { notice } : {}) };
         } catch (e) {
           if (!(e instanceof ApiError) || e.status !== 409 || /no longer current/.test(e.message)) throw e;
           await this.#turn();
