@@ -27,6 +27,7 @@ Set up
   counterpart start              Keep this folder in sync and handle requests
   counterpart open               Open the project in your browser
   counterpart agents             See which AI agents are connected
+  counterpart --version          Print the version of this program
   counterpart agents connect <name>   ${Object.keys(AGENTS).join(", ")}
   counterpart agents use <name>       Which one builds for your teammates
   counterpart chats on [--share]      Keep conversations with agents, and what came of them
@@ -236,6 +237,7 @@ async function main() {
     share: { type: "boolean" }, here: { type: "boolean" }, write: { type: "boolean" }, port: { type: "string" }, lan: { type: "boolean" }, "open-signup": { type: "boolean" }, fingerprint: { type: "string" }, markers: { type: "boolean" }, "no-open": { type: "boolean" }, to: { type: "string" }, csv: { type: "boolean" }, "allow-deletes": { type: "boolean" }, "dry-run": { type: "boolean" }, url: { type: "string" }, header: { type: "string", multiple: true }, writes: { type: "boolean" },
   } });
   if (["help", "--help", "-h"].includes(command)) return console.log(HELP);
+  if (["version", "--version"].includes(command)) return console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
   if (command === "server") { const { serve } = await import("./serve.ts"); return serve(args, { port: Number(opt.port ?? 4747), lan: opt.lan ?? false, openSignup: opt["open-signup"] ?? false }); }
   if (command === "runner") { const { runner } = await import("./runner.ts"); return runner(); }
   if (command === "login") return login(args[0], opt.fingerprint, opt["no-open"]);

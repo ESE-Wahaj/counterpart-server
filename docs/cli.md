@@ -22,6 +22,7 @@ npm 12 and newer install from a web address only when you allow it. `--allow-rem
 | `counterpart link team/project` | Connects this folder to a project. Without a name, it lets you choose |
 | `counterpart start` | Keeps this folder in step, and handles requests. Stop it with Ctrl C |
 | `counterpart open` | Opens the project in your browser |
+| `counterpart --version` | Prints the version of this program. `counterpart version` is the same |
 | `counterpart agents` | Shows which AI agents are installed and connected |
 | `counterpart agents connect cursor` | Connects one: `claude`, `codex`, `gemini`, `opencode`, `grok`, `kimi`, `devin`, `cursor`, `antigravity`, `vscode` |
 | `counterpart agents use codex` | Chooses who builds for teammates: `claude`, `codex`, `gemini`, `opencode`, `grok`, `kimi`, `devin` |
